@@ -165,6 +165,10 @@ export function layer(
 }
 export type Layer = ReturnType<typeof layer>;
 export type Project = {
+  cameraPose?:number[];
+  envelope?:number[]; destination?:number[]; variant?:number;
+  fields?:import('./motion').Field[]; guides?:boolean; baked?:string[];
+  still?:boolean; frameTime?:number;
   version: number;
   quality: number;
   author: string;
@@ -356,6 +360,15 @@ export function parse(raw: string): Project {
     p.author = "";
     p.layers = p.layers.map((l: Layer) => ({ ...layer(), ...l }));
   }
+  for(const [name,n,min,max] of [['cameraPose',6,-10000,10000],['envelope',17,.01,3],['destination',3,-20,20]] as const){
+    const a=p[name];if(Array.isArray(a)&&!a.length){delete p[name];continue}if(a!=null&&(!Array.isArray(a)||a.length!==n||a.some((v:number)=>!Number.isFinite(v)||v<min||v>max)))throw Error('Постановка: '+name);
+  }
+  if(p.fields!=null){
+    if(!Array.isArray(p.fields)||p.fields.length>8)throw Error('Поля');
+    for(const f of p.fields)if(!f||!Number.isInteger(f.kind)||f.kind<0||f.kind>10||typeof f.enabled!=='boolean'||![f.x,f.y,f.z,f.dx,f.dy,f.dz,f.radius,f.strength,f.falloff].every(v=>Number.isFinite(v)&&Math.abs(v)<=20)||Math.min(f.radius,f.strength,f.falloff)<=0||!Array.isArray(f.keys)||f.keys.length!==5||!f.keys.every((v:number)=>Number.isFinite(v)&&v>=0&&v<=2))throw Error('Параметры поля');
+  }
+  if(p.baked!=null&&(!Array.isArray(p.baked)||p.baked.length>32||!p.baked.every((v:string)=>typeof v==='string'&&v.length<=54000&&/^[A-Za-z0-9+/]*={0,2}$/.test(v))))throw Error('Координаты кадра');
+  if ((p.still!==undefined && typeof p.still!=='boolean') || (p.frameTime!==undefined&&(!Number.isFinite(p.frameTime)||p.frameTime<0||p.frameTime>3600))) throw Error('Кадр');
   if (![0, 1, 2, 3].includes(p.quality)) throw Error("Качество");
   let i = 0;
   for (const l of p.layers) {

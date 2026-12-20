@@ -1,5 +1,6 @@
 import {capture} from './capture';
-import {art,original} from './art';
+import {fantasy} from './fantasy';
+import {original} from './art';
 import {Before,Shelf,Quick,laneColors} from './Workspace';
 import {Columns2} from 'lucide-react';
 import './studio.css';
@@ -92,7 +93,7 @@ function boot() {
   try {
     return parse(localStorage.getItem(draft) ?? "");
   } catch {
-    return art[0];
+    return fantasy[0];
   }
 }
 function icon(l: Layer) {
@@ -172,7 +173,7 @@ export default function App() {
     [playing, play] = useState(false),
     [repeat, loop] = useState(true),
     [speed, tempo] = useState(1),
-    [time, setTime] = useState(2.4),
+    [time, setTime] = useState(p.still?p.frameTime??0:2.4),
     [zoom, setZoom] = useState(1),
     [stats, setStats] = useState({ fps: 0, count: 0 }),
     [gpu, setGpu] = useState(true),
@@ -309,17 +310,29 @@ export default function App() {
   }
   function load(v: Project) {
     isolate(false);details(false);compareWith(false);
-    commit(v, 0);
+    commit({...v,baked:undefined}, 0);
     play(false);
-    setTime(Math.min(2.4, lengthOf(v) * 0.48));
+    setTime(v.still?v.frameTime??0:Math.min(2.4, lengthOf(v) * 0.48));
     setMobile("scene");
     chooseView(views[0]);
+    restoreCamera(v);
     setTool("select");
   }
+  function restoreCamera(v:Project){
+    const a=v.cameraPose;
+    if(a)scene.current?.follow({eye:new Vector3().fromArray(a),center:new Vector3().fromArray(a,3)});
+  }
+  const snapshot=(studio=false)=>{
+    const cam=scene.current?.pose();
+    const v={...p,cameraPose:cam?[...cam.eye.toArray(),...cam.center.toArray()]:p.cameraPose,still:!playing,frameTime:time,baked:undefined as string[]|undefined};
+    if(studio&&!playing&&scene.current&&solo===false){scene.current.frame(time);v.baked=scene.current.bake()}
+    return v;
+  };
   function save() {
     try {
       parse(JSON.stringify(p));
-      localStorage.setItem(saved + p.name, JSON.stringify(p));
+      localStorage.setItem(saved + p.name, JSON.stringify(snapshot()));
+      localStorage.setItem(draft, JSON.stringify(snapshot()));
       notify("Сохранено в «Мои проекты»");
     } catch (e) {
       notify(String(e));
@@ -339,7 +352,7 @@ export default function App() {
       a.href = png
         ? canvas.current!.toDataURL()
         : URL.createObjectURL(
-            new Blob([JSON.stringify(parse(JSON.stringify(p)), null, 2)], {
+            new Blob([JSON.stringify(parse(JSON.stringify(snapshot(true))), null, 2)], {
               type: "application/json",
             }),
           );
@@ -355,7 +368,8 @@ export default function App() {
     setTime(Math.max(0, Math.min(duration, t)));
   }
   function toggle() {
-    if (!playing && time >= duration) setTime(0);
+    if (!playing && time >= duration && speed>0) setTime(0);
+    if(!playing && time<=0 && speed<0)setTime(duration);
     play(!playing);
   }
   function chooseView(s: string) {
@@ -369,6 +383,7 @@ export default function App() {
   useEffect(() => {
     const sc = createScene(canvas.current!, setI, (d) => live.current.patch(d));
     scene.current = sc;
+    restoreCamera(p);
     setGpu(sc.webgl);
     let id = 0,
       frames = 0,
@@ -379,6 +394,7 @@ export default function App() {
       let t = state.time;
       if (state.playing) {
         t += Math.min(0.1, (now - then) / 1000) * state.speed;
+        if(t<0){if(state.repeat)t+=state.duration;else {t=0;play(false)}}
         if (t >= state.duration) {
           if (state.repeat) t %= state.duration;
           else {
@@ -426,7 +442,7 @@ export default function App() {
   useEffect(() => {
     try {
       scene.current?.build(p, isolated);
-      localStorage.setItem(draft, JSON.stringify(p));
+      localStorage.setItem(draft, JSON.stringify(snapshot()));
     } catch (e) {
       notify(String(e));
     }
@@ -540,7 +556,7 @@ export default function App() {
             <strong>{time.toFixed(2)}</strong> / {duration.toFixed(2)} с
           </div>
           <select value={speed} onChange={(e) => tempo(+e.target.value)}>
-            {[0.25, 0.5, 1, 1.5, 2].map((x) => (
+            {[-1,-0.5,0.25, 0.5, 1, 1.5, 2].map((x) => (
               <option key={x} value={x}>
                 {x}×
               </option>
@@ -665,7 +681,7 @@ export default function App() {
             <path fill="url(#brand)" d="M18 0 36 32H28L18 13 8 32H0Z" />
             <path fill="#c6a7ff" d="M18 19 24 30 18 27 12 30Z" />
           </svg>
-          Aether <strong>VFX</strong><small>2.2</small>
+          Aether <strong>VFX</strong><small>2.3</small>
         </div>
         <div className="anchor">
           <button className="projectBtn" onClick={() => popup("project")}>
@@ -762,7 +778,7 @@ export default function App() {
                 {cost.particles > cost.budget || cost.lights > 3
                   ? "⚠ Превышен бюджет: часть слоёв будет ограничена. "
                   : ""}
-                Частицы, свет и события могут отличаться. {p.layers.some(l=>l.meshType>=9)&&"Для новых форм нужен плагин 2.2. "}{" "}
+                {!playing&&`Постановочный кадр ${time.toFixed(2)} с · нужен плагин 2.3. `}{p.fields?.length?'Поля в Unity — только запечённые точки локального кадра. ':''}{solo&&'При изоляции координаты не запекаются. '}Частицы, свет и события могут отличаться. {p.layers.some(l=>l.meshType>=9)&&"Для новых форм нужен плагин 2.3. "}{" "}
                 {p.layers.some(
                   (l) =>
                     l.ripple ||
@@ -783,12 +799,14 @@ export default function App() {
               </div>
               {act("Пакет · ZIP", Download, () => {
                 setM("");
-                pack(p, canvas.current!).catch((e) => notify(String(e)));
+                pack(snapshot(true), canvas.current!).catch((e) => notify(String(e)));
               })}
               {act("Studio · JSON", FileJson, () => exportFile())}
               {act("Снимок PNG", Camera, () => exportFile(true))}
               {act("Свечение · PNG с альфой",Camera,()=>renderFrames(1))}
               {act("Свечение · 48 PNG в ZIP",Download,()=>renderFrames(48))}
+              <a href="./Studio-Control.zip" download><Download/>Контрольные кадры HS2</a>
+              <a href="./fantasy.html" target="_blank" rel="noreferrer"><Library/>Галерея Fantasy Magic</a>
               <a href="./Aether-source.zip" download>
                 <Download />
                 Исходники + Studio
@@ -899,7 +917,7 @@ export default function App() {
           <span>
             <b /> {gpu ? "3D" : "CPU"}{" "}
           </span>
-          {stats.fps} FPS
+          {playing?`${stats.fps} FPS`:'Пауза'}
         </div>
         <div className="sceneCount">
           <Sparkles />
@@ -918,7 +936,7 @@ export default function App() {
           />
         </div>
         <div className="modes"><button className={!detail?'on':''} onClick={()=>details(false)}>Эффект</button><button disabled={!l} className={detail?'on':''} onClick={()=>details(true)}>Слой</button></div>
-        {!detail&&<div className="whole scroll"><Quick p={p} update={(v,k)=>commit(v,idx,k)}/>
+        {!detail&&<div className="whole scroll"><Quick p={p} seek={seek} time={time} update={(v,k)=>commit(v,idx,k)}/>
         <div className="panelTitle">
           <Layers3 />
           Слои
@@ -1038,7 +1056,7 @@ export default function App() {
         <div className="separator" />
         <Activity /> {stats.count.toLocaleString("ru")} частиц
         <div className="spacer" />
-        HS2 Studio NEO V2 <div className="separator" /> Aether VFX 2.2
+        HS2 Studio NEO V2 <div className="separator" /> Aether VFX 2.3
       </footer>
       {dialog && (
         <div

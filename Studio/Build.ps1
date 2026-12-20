@@ -27,7 +27,7 @@ Copy-Item bin\Release\net472\HS2_Aether.dll $out -Force
 Copy-Item ..\public\core.jpg $out -Force
 New-Item "$out\Assets" -ItemType Directory -Force | Out-Null
 Copy-Item ..\public\plasma.jpg "$out\Assets" -Force
-foreach($asset in 'cinder.png','smog.png','tongue.png','flake.png','caustic.png','fissures.png','astral.jpg','flame.jpg','frost.jpg','arc.jpg','spirit.jpg','aqua.jpg','seal.jpg','plasma2.jpg','rift.jpg','mist.jpg','silk.jpg','vortex.jpg','glyph.png','core.jpg'){Copy-Item "..\public\$asset" "$out\Assets" -Force}
+foreach($asset in 'silver-seal.jpg','corona.jpg','accretion.jpg','rain.jpg','woven.jpg','cinder.png','smog.png','tongue.png','flake.png','caustic.png','fissures.png','astral.jpg','flame.jpg','frost.jpg','arc.jpg','spirit.jpg','aqua.jpg','seal.jpg','plasma2.jpg','rift.jpg','mist.jpg','silk.jpg','vortex.jpg','glyph.png','core.jpg'){Copy-Item "..\public\$asset" "$out\Assets" -Force}
 Copy-Item Projects $out -Recurse -Force
 if(Test-Path "$out\aetherfx"){Remove-Item "$out\aetherfx"}
 if($UnityEditor){

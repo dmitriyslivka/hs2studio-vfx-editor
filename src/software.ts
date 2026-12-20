@@ -5,6 +5,10 @@ export function software(canvas: HTMLCanvasElement) {
     m = new T.Matrix4(),
     tmp = new T.Matrix4(),
     c = new T.Color();
+  function tinted(img:HTMLImageElement,color:string){
+    const tmp=document.createElement('canvas');tmp.width=tmp.height=768;const c=tmp.getContext('2d')!;
+    c.drawImage(img,0,0,768,768);c.globalCompositeOperation='multiply';c.fillStyle=color;c.fillRect(0,0,768,768);return tmp;
+  }
   const polarCache = new WeakMap<HTMLElement, Map<string, HTMLCanvasElement>>();
   function polar(img: HTMLImageElement, ratio: number, color: string) {
     let cache = polarCache.get(img);
@@ -124,6 +128,9 @@ export function software(canvas: HTMLCanvasElement) {
           mat.blending === T.AdditiveBlending ? "lighter" : "source-over";
         ctx.globalAlpha = Math.min(1, Math.max(0, mat.opacity));
         if (o instanceof T.Sprite) {
+          if(mat.map?.image?.width && mat.map.image instanceof HTMLImageElement){
+            ctx.save();ctx.translate(x,y);ctx.rotate(-mat.rotation);ctx.drawImage(tinted(mat.map.image,color),-unit/2,-unit/2,unit,unit);ctx.restore();return;
+          }
           halo(x, y, unit * 0.5, color);
           return;
         }
@@ -176,7 +183,7 @@ export function software(canvas: HTMLCanvasElement) {
               r * 2.25,
             );
             ctx.restore();
-          } else halo(x, y, r, color);
+          } else if(mat.depthWrite){ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill()}else halo(x, y, r, color);
           return;
         }
         if (g.type === "TorusGeometry" && !(o instanceof T.InstancedMesh)) {

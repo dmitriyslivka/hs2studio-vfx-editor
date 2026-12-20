@@ -1,25 +1,22 @@
-"""Rebuild the source download without scanning game folders or user projects."""
+"""Release only tracked asset families and generated presets, never game DLLs or UserProjects."""
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
-
-root = Path(__file__).resolve().parent
-files = '''README.md PROGRESS.md API.md pack.py verify.mjs package.json package-lock.json index.html tsconfig.json vite.config.ts
-src/App.tsx src/Inspector.tsx src/index.css src/geometry.ts src/main.tsx src/model.ts src/scene.ts src/software.ts
-public/gallery.jpg public/core.jpg public/plasma.jpg
-Studio/Build.ps1 Studio/Aether.csproj Studio/Geometry.cs Studio/Plugin.cs Studio/Runtime.cs Studio/Library.md
-Studio/Unity/Assets/Editor/BuildAether.cs Studio/Unity/Assets/Aether.shader'''.split()
-files += [f'Studio/Projects/Aether{i:02}.json' for i in range(1, 27)]
-files += [f'Studio/Projects/Volume{i:02}.json' for i in range(1, 6)]
-files += [f'Studio/Frames/{i:02}.jpg' for i in range(1, 27)]
-files += [f'Studio/Projects/LB{i:03}.json' for i in range(1,91)]
-files += 'src/Library.tsx src/bundle.ts src/collection.ts library.mjs textures.py CATALOG.md public/CATALOG.md public/atlas.jpg public/rei.jpg public/glyph.png public/silk.jpg public/vortex.jpg'.split()
-output = root / 'public/Aether-source.zip'
-temporary = output.with_suffix('.tmp')
-with ZipFile(temporary, 'w', ZIP_DEFLATED) as arc:
-    for name in sorted(files):
-        f = root / name
-        if not f.is_file() or f.resolve() != f:
-            raise ValueError(name)
-        arc.write(f, name)
-temporary.replace(output)
-print(output, len(files), 'source files')
+from json import loads
+root=Path(__file__).resolve().parent
+patterns='''index.html package.json package-lock.json tsconfig.json vite.config.ts *.md *.mjs *.py before.png after.png src/*.tsx src/*.ts src/*.css src/utils/*.ts
+Studio/*.cs Studio/*.md Studio/Aether.csproj Studio/Build.ps1 Studio/Unity/Assets/Aether.shader Studio/Unity/Assets/Editor/BuildAether.cs
+Studio/Projects/Aether??.json Studio/Projects/LB???.json Studio/Projects/Art???.json Studio/Projects/Volume??.json Studio/Projects/Cinema???.json Studio/Projects/Fantasy???.json Studio/Frames/*.jpg Studio/Control/*.json
+public/*.jpg public/*.png public/*.md public/*.html public/frames/*.jpg public/fx/*.jpg'''.split()
+files={f for pattern in patterns for f in root.glob(pattern) if f.is_file() and f.resolve()==f}
+with ZipFile(root/'public/Aether-source.zip','w',ZIP_DEFLATED) as z:
+    for f in sorted(files):z.write(f,f.relative_to(root))
+with ZipFile(root/'public/Studio-Control.zip','w',ZIP_DEFLATED) as z:
+    assets=set()
+    for f in sorted((root/'Studio/Control').glob('*.json')):
+        z.write(f,'UserProjects/'+f.name)
+        assets.update(l['image'] for l in loads(f.read_text(encoding='utf8'))['layers'] if l['image'])
+    for name in sorted(assets):
+        assert Path(name).name==name
+        z.write(root/'public'/name,'Assets/'+name)
+    z.write(root/'README.md','README.md')
+print('Packaged',len(files),'source files and',len(assets),'control assets')

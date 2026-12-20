@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace Aether
 {
-[BepInPlugin(Id, "Aether VFX", "2.2.0"), BepInProcess("StudioNEOV2"), BepInDependency(KKAPI.KoikatuAPI.GUID)]
+[BepInPlugin(Id, "Aether VFX", "2.3.0"), BepInProcess("StudioNEOV2"), BepInDependency(KKAPI.KoikatuAPI.GUID)]
 public class Plugin : BaseUnityPlugin
 {
     public const string Id = "org.aethervfx.hs2.studio.67da32d5";
@@ -252,8 +252,61 @@ public sealed class Controller : SceneCustomFunctionController
         if(all.Length>24 || particles>48000 || visible.Length>192 || visible.Count(l=>l.kind>=10)>128 || visible.Count(l=>l.kind==4)>12)
             throw new InvalidOperationException("Aether: scene budget exceeded (24 FX, 48k particles, 192 layers, 128 mesh layers, 12 lights)");
         var root = Runtime.Build(p, obj.guideObject.transformTarget);
+        var instance = new Entry { project = p, root = root };
+        try { if (p.still) Freeze(instance, p.frameTime); }
+        catch { UnityEngine.Object.Destroy(root); throw; }
         Drop(id);
-        entries[id] = new Entry { project = p, root = root };
+        entries[id] = instance;
+    }
+    // Browser points: local XYZ Q9, relative brightness Q13, little endian.
+    static void RestorePoints(Surface surface,string encoded)
+    {
+        var l=surface.layer;
+        if(l.world || !(l.kind==0 || l.kind==6 || l.kind==7 || l.kind==8))return;
+        var ps=surface.GetComponent<ParticleSystem>();
+        if(ps==null)return;
+        var bytes=Convert.FromBase64String(encoded);
+        if(bytes.Length%8!=0)throw new FormatException("Aether: point stride");
+        int count=Math.Min(bytes.Length/8,ps.main.maxParticles);
+        var particles=new ParticleSystem.Particle[count];
+        for(int i=0;i<count;i++){
+            int k=i*8;
+            float energy=BitConverter.ToUInt16(bytes,k+6)/8192f;
+            particles[i].position=new Vector3(BitConverter.ToInt16(bytes,k),BitConverter.ToInt16(bytes,k+2),BitConverter.ToInt16(bytes,k+4))/512f;
+            particles[i].startLifetime=2;particles[i].remainingLifetime=1;
+            particles[i].startSize=l.size*(l.kind==7?.5f:.09f)*Mathf.Sqrt(energy);
+            particles[i].startColor=new Color(1,1,1,Mathf.Clamp01(energy));
+        }
+        ps.SetParticles(particles,count);
+        ps.Pause(false);
+    }
+    static void Freeze(Entry active, float pos)
+    {
+        if(pos!=active.project.frameTime)active.project.baked=null;
+        active.time = pos;
+        var phase=active.root.GetComponent<AetherPhase>();
+        if(phase!=null){phase.paused=true;phase.Seek(pos);}
+        foreach (var ps in active.root.GetComponentsInChildren<ParticleSystem>(true))
+            ps.Simulate(pos, false, true, false);
+        foreach (var surface in active.root.GetComponentsInChildren<Surface>(true))
+        {
+            surface.clock = pos * surface.layer.sim;
+            surface.paused = true;
+            surface.stopped = false;
+            surface.Tick();
+            var project=active.project;
+            int index=project.layers.IndexOf(surface.layer);
+            if (project.baked!=null && pos==project.frameTime && index>=0 && index<project.baked.Length && !string.IsNullOrEmpty(project.baked[index]))
+                RestorePoints(surface, project.baked[index]);
+        }
+        foreach (var light in active.root.GetComponentsInChildren<TimedLight>(true))
+        {
+            light.time = pos * light.layer.sim;
+            light.paused = true;
+        }
+        active.state = "pause";
+        active.project.still = true;
+        active.project.frameTime = pos;
     }
     void Bind(ObjectCtrlInfo obj)
     {
@@ -413,6 +466,9 @@ public sealed class Controller : SceneCustomFunctionController
                 case "stop":
                     Runtime.Control(e.root, q.op);
                     e.state = q.op;
+                    e.project.baked=null;
+                    e.project.still = q.op == "pause";
+                    e.project.frameTime = Mathf.Clamp(e.time,0,3600);
                     if (q.op == "stop")
                         e.time = 0;
                     break;
@@ -595,6 +651,9 @@ public sealed class Controller : SceneCustomFunctionController
                     {
                         Runtime.Control(entry.root, op);
                         entry.state = op;
+                        draft.baked=entry.project.baked=null;
+                        entry.project.still = draft.still = op == "pause";
+                        entry.project.frameTime = draft.frameTime = Mathf.Clamp(entry.time,0,3600);
                         if (op == "stop")
                             entry.time = 0;
                     }
@@ -623,22 +682,9 @@ public sealed class Controller : SceneCustomFunctionController
                 GUILayout.EndHorizontal();
                 if (pos != seek)
                 {
-                    active.time = seek = pos;
-                    foreach (var ps in active.root.GetComponentsInChildren<ParticleSystem>())
-                        ps.Simulate(pos, false, true, false);
-                    foreach (var surface in active.root.GetComponentsInChildren<Surface>())
-                    {
-                        surface.clock = pos * surface.layer.sim;
-                        surface.paused = true;
-                        surface.stopped = false;
-                        surface.Tick();
-                    }
-                    foreach (var light in active.root.GetComponentsInChildren<TimedLight>())
-                    {
-                        light.time = pos * light.layer.sim;
-                        light.paused = true;
-                    }
-                    active.state = "pause";
+                    Freeze(active, pos);
+                    seek = pos;
+                    draft.baked=null; draft.still = true; draft.frameTime = pos;
                 }
             }
             scroll = GUILayout.BeginScrollView(scroll);

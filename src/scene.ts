@@ -1,4 +1,5 @@
-import { travel,sampleKeys } from "./model";
+import {displace} from './motion';
+import { travel,sampleKeys,lengthOf } from "./model";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
@@ -7,6 +8,7 @@ import type { Layer, Project } from "./model";
 import { software } from "./software";
 export type Tool = "select" | "translate" | "rotate" | "scale" | "pan";
 export const images = new Map<string, string>([
+  ...["silver-seal","corona","rain","woven","accretion"].map(n=>[n+".jpg","./"+n+".jpg"] as [string,string]),
   ["cinder.png","./cinder.png"],
   ["smog.png","./smog.png"],
   ["tongue.png","./tongue.png"],
@@ -86,7 +88,7 @@ export function createScene(
       : software(canvas);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   camera.position.set(0, 1.78, 7.2);
-  scene.background = new T.Color("#070b14");
+  scene.background = new T.Color("#080912");
   const figure = new T.Group();
   scene.add(figure);
   figure.visible = false;
@@ -148,7 +150,7 @@ export function createScene(
       const x = i * 0.625,
         z = j * 0.625;
       vertices.push(x, 0, z, x, 0, z + 0.625, z, 0, x, z + 0.625, 0, x);
-      const c = new T.Color(i === 0 ? 0x535177 : 0x45445c);
+      const c = new T.Color(i === 0 ? 0x514377 : 0x383657);
       for (let k = 0; k < 4; k++) colors.push(...c.toArray());
     }
   floor.geometry.setAttribute(
@@ -159,7 +161,7 @@ export function createScene(
   floor.rotation.y = 0.21;
   floor.position.y = -1.62;
   floor.material.transparent = true;
-  floor.material.opacity = 0.42;
+  floor.material.opacity = 0.37;
   floor.material.depthWrite = false;
   floor.renderOrder=-1000;
   scene.add(floor);
@@ -194,13 +196,15 @@ export function createScene(
     }
     return textures.get(url)!;
   }
+  const samples=new Map<number,()=>string>();
   function clean() {
+    samples.clear();
     gizmo.detach();
     root.traverse((o) => {
       if (
         o instanceof T.Mesh ||
         o instanceof T.Points ||
-        o instanceof T.LineSegments ||
+        o instanceof T.Line ||
         o instanceof T.Sprite
       ) {
         if (!(o instanceof T.Sprite)) o.geometry.dispose();
@@ -217,6 +221,13 @@ export function createScene(
     clean();
     renderer.setPixelRatio(Math.min([.75,1,2,2][p.quality],window.devicePixelRatio*(p.quality===3?1.5:1)));
     if(canvas.clientWidth&&canvas.clientHeight)renderer.setSize(canvas.clientWidth,canvas.clientHeight,false);
+    const duration=lengthOf(p),loop=p.layers.some(l=>l.loop);
+    ticks.push(t=>{
+      const u=loop?(t%duration)/duration:Math.min(1,t/duration),x=u*16,i=Math.min(15,Math.floor(x)),w=x-i;
+      const keys=p.envelope;
+      root.scale.setScalar(keys?keys[i]+(keys[i+1]-keys[i])*w*w*(3-2*w):1);
+      root.position.fromArray(p.destination||[0,0,0]).multiplyScalar(u*u*(3-2*u));
+    });
     let budget = [2000, 6000, 12000, 24000][p.quality];
     let lights = 0;
     p.layers.forEach((l, id) => {
@@ -306,6 +317,7 @@ export function createScene(
         material.forceSinglePass = true;
         const detail=l.meshType>=9 ? {...l,segments:Math.max(12,Math.min(192,Math.round(l.segments*[.38,.7,1,1.6][p.quality])))}:l;
         const o = new T.Mesh(geometry(detail), material);
+        if(l.meshType===0&&l.frontOnly&&l.blend&&!l.image){material.depthWrite=true;o.renderOrder=-50;}
         body.add(o);
         const shared = { value: 0 };
         const surface=l.meshType===10 ? 'diffuseColor.a*=.3+.7*smoothstep(.02,.38,abs(normalize(edgeNormal).z));' :
@@ -420,7 +432,7 @@ export function createScene(
           h.material.rotation = (l.rotation + t * l.spin) * rad + t * l.orbit;
           h.material.opacity = a;
           tint(h.material.color, u);
-          h.scale.setScalar(2.4 * l.size * (l.loop ? 1 : curve(l, u)));
+          h.scale.setScalar(2.4 * l.size * (l.loop && !l.animateSize ? 1 : curve(l, u)));
         });
       } else {
         const geo = l.kind === 11 || l.shape === 6 ? geometry(l) : null,
@@ -457,7 +469,7 @@ export function createScene(
             size: l.size * (l.kind === 7 ? 0.7 : 0.185),
           }),
         );
-        const output = inst ?? points;
+        const output = inst ?? points, fields=p.fields;
         body.add(output);
         output.frustumCulled = false;
         const trail =
@@ -481,6 +493,20 @@ export function createScene(
           trail.frustumCulled = false;
           body.add(trail);
         }
+        if(p.fields?.length&&p.guides&&context)for(const f of p.fields){if(!f.enabled)continue;
+          const region=new T.Mesh(new T.SphereGeometry(f.radius,16,10),new T.MeshBasicMaterial({color:0x69f7e7,wireframe:true,transparent:true,opacity:.14,depthWrite:false}));
+          region.position.set(f.x,f.y,f.z);body.add(region);
+          const dir=new vec(f.dx,f.dy,f.dz);if(dir.lengthSq()<.0001)dir.y=1;
+          const arrow=new T.ArrowHelper(dir.normalize(),region.position,f.radius,0x55ffcf);arrow.line.geometry=arrow.line.geometry.clone();arrow.cone.geometry=arrow.cone.geometry.clone();body.add(arrow)
+        }
+        if(!inst&&!l.world)samples.set(id,()=>{
+          if(!node.visible||!body.visible)return '';
+          const bytes=new Uint8Array(Math.min(n,g.drawRange.count)*8),view=new DataView(bytes.buffer);
+          for(let j=0;j<bytes.length/8;j++){
+            for(let h=0;h<3;h++)view.setInt16(8*j+2*h,Math.max(-32768,Math.min(32767,Math.round(pos.array[3*j+h]*512))),true);
+            view.setUint16(8*j+6,Math.min(65535,Math.round(Math.max(col.getX(j),col.getY(j),col.getZ(j))*8192)),true);
+          }return btoa(String.fromCharCode(...bytes));
+        });
         const prior = new vec();
         const rnd = random(l.seed),
           dummy = new T.Object3D(),
@@ -546,6 +572,7 @@ export function createScene(
             v.y += (l.force - 9.81 * l.gravity) * age * age * 0.5;
             v.x += l.noise * Math.sin(k * 100 + age * 6) * age * 0.1;
             if (l.pull) v.lerp(target, Math.min(1, l.pull * age * age * 0.2));
+            if(fields?.length)displace(v,fields,age,u);
             tint(c, u).multiplyScalar(fade(u) * w * (0.45 + k * k * 4.5));
             if (trail) {
               const dt = Math.min(age, l.kind === 8 ? 0.85 : 0.28);
@@ -554,6 +581,9 @@ export function createScene(
                 .addScaledVector(d, travel(l, age - dt))
                 .applyAxisAngle(axis, l.orbit * (age - dt));
               prior.y += (l.force - 9.81 * l.gravity) * (age - dt) ** 2 * 0.5;
+              prior.x += l.noise*Math.sin(k*100+(age-dt)*6)*(age-dt)*.1;
+              if(l.pull)prior.lerp(target,Math.min(1,l.pull*(age-dt)**2*.2));
+              if(fields?.length)displace(prior,fields,age-dt,(age-dt)/l.life);
               const j = visible * 2;
               trailPos.setXYZ(j, v.x, v.y, v.z);
               trailColor.setXYZ(j, c.r, c.g, c.b);
@@ -636,6 +666,7 @@ export function createScene(
   });
   resize.observe(canvas);
   return {
+    bake(){return groups.map((_,i)=>samples.get(i)?.()??'')},
     pose(){return {eye:camera.position,center:controls.target}},
     follow(pose:{eye:T.Vector3,center:T.Vector3}){
       if(!pose.eye.equals(camera.position)||!pose.center.equals(controls.target)){
@@ -645,7 +676,7 @@ export function createScene(
     async ready(){for(const [url,result] of pending)if(!await result)throw Error('Не удалось загрузить '+url)},
     backdrop(mode: number, person: boolean) {
       scene.background =
-        mode === 2 ? null : mode===3?new T.Color(0):new T.Color(mode ? "#b5bac8" : "#070b14");
+        mode === 2 ? null : mode===3?new T.Color(0):new T.Color(mode ? "#b5bac8" : "#080912");
       figure.visible = person;
       invalidate();
     },

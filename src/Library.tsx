@@ -1,10 +1,12 @@
+import {fantasy,revise,upgradedIDs} from './fantasy';
 import {art} from './art';
 import { useState, useRef, useEffect } from "react";
 import { Search, Star, Play, Pause, FolderOpen } from "lucide-react";
 import {lengthOf,type Project} from './model';
 import {createScene} from './scene';
 import {legacy} from './revisions';
-export const library:Project[]=[...legacy,...art];
+export const cinema=art.map(revise);
+export const library:Project[]=[...legacy,...cinema,...fantasy];
 const categories = ["Все", ...new Set(library.map((p) => p.category!))];
 function Preview({ project }: { project: Project }) {
   const canvas = useRef<HTMLCanvasElement>(null),
@@ -52,12 +54,12 @@ export function LibraryBrowser({ open }: { open: (p: Project) => void }) {
   const [query, search] = useState(""),
     [cat, filter] = useState("Все"),
     [only, fav] = useState(false),
-    [selected, select] = useState(121),
+    [selected, select] = useState(121+art.length),
     [stars, update] = useState<number[]>(() =>
       JSON.parse(localStorage.getItem("lb-stars") || "[]"),
     );
   const results = library
-    .map((p, i) => ({ p, i })).sort((a,b)=>Number(b.i>=121)-Number(a.i>=121))
+    .map((p, i) => ({ p, i })).sort((a,b)=>Number(b.i>=121+art.length)-Number(a.i>=121+art.length)||Number(b.i>=121)-Number(a.i>=121))
     .filter(
       ({ p, i }) =>
         (!only || stars.includes(i)) &&
@@ -113,7 +115,7 @@ export function LibraryBrowser({ open }: { open: (p: Project) => void }) {
                 >
                   <i
                     style={{
-                      ...(i>=121?{backgroundImage:`url(./frames/${i-121}.jpg)`,backgroundSize:'cover',backgroundPosition:'center'}:{backgroundPosition: `${(i % 11) * 10}% ${Math.floor(i / 11) * 10}%`}),
+                      ...(i>=121?{backgroundImage:fantasy.includes(p)?`url(./fx/${fantasy.indexOf(p)}.jpg)`:upgradedIDs.includes(i-121)?`url(./fx/new${i-121}.jpg)`:`url(./frames/${i-121}.jpg)`,backgroundSize:'cover',backgroundPosition:'center'}:{backgroundPosition: `${(i % 11) * 10}% ${Math.floor(i / 11) * 10}%`}),
                     }}
                   />
                   <span>{p.name}</span>
@@ -153,7 +155,7 @@ export function LibraryBrowser({ open }: { open: (p: Project) => void }) {
         <span>
           {results.length} из {library.length}
         </span>
-        <a href="./review.html" target="_blank" rel="noreferrer">Галерея 2.2</a>
+        <a href="./fantasy.html" target="_blank" rel="noreferrer">Fantasy Magic · Кадры</a><a href="./review.html" target="_blank" rel="noreferrer">Галерея 2.2</a>
         <a href="./atlas.jpg" download>
           Контактный лист
         </a>

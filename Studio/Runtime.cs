@@ -35,6 +35,10 @@ public class Layer
 public class Project
 {
     public int version = 2, quality = 2;
+    public bool still;
+    public string[] baked;
+    public float[] envelope, destination;
+    public float frameTime;
     public string category, description;
     public string[] tags;
     public string author = "";
@@ -50,6 +54,10 @@ public class Project
         int index = 0;
         if (p.version == 1)
             p.quality = 2;
+        if(p.envelope!=null && p.envelope.Length!=0 && (p.envelope.Length!=17 || Array.Exists(p.envelope,v=>!(v>=.01f&&v<=3)))) throw new FormatException("Envelope");
+        if(p.destination!=null && p.destination.Length!=0 && (p.destination.Length!=3 || Array.Exists(p.destination,v=>!(Mathf.Abs(v)<=20)))) throw new FormatException("Destination");
+        if (p.baked!=null && (p.baked.Length>32 || Array.Exists(p.baked, s=>s!=null && s.Length>54000))) throw new FormatException("Particle snapshot");
+        if (float.IsNaN(p.frameTime) || p.frameTime < 0 || p.frameTime > 3600) throw new FormatException("Frame");
         if (p.quality < 0 || p.quality > 3 || p.name == null)
             throw new FormatException("Metadata");
         foreach (var l in p.layers)
@@ -170,9 +178,9 @@ public static class ResourcesVfx
         textures[id] = tex;
         return tex;
     }
-    public static Material Get(int texture, bool alpha, bool front=false)
+    public static Material Get(int texture, bool alpha, bool front=false, bool occlude=false)
     {
-        int key = texture + (front ? 20:0) + (alpha ? 10 : 0);
+        int key = texture + (occlude ? 40:0) + (front ? 20:0) + (alpha ? 10 : 0);
         Material m;
         if (materials.TryGetValue(key, out m))
             return m;
@@ -198,6 +206,7 @@ public static class ResourcesVfx
         if (m.HasProperty("_Dst"))
             m.SetInt("_Dst", alpha ? 10 : 1);
         if(m.HasProperty("_Cull"))m.SetInt("_Cull",front?2:0);
+        if (occlude && m.HasProperty("_DepthWrite")) { m.SetInt("_DepthWrite",1); m.renderQueue=2950; }
         materials[key] = m;
         return m;
     }
@@ -228,6 +237,28 @@ public sealed class TimedLight : MonoBehaviour
         float u=Mathf.Repeat(Mathf.Max(t,0)/layer.duration,1);
         float fade=Mathf.Min(1,Mathf.Min(layer.fadeIn>0?u/layer.fadeIn:1,layer.fadeOut>0?(1-u)/layer.fadeOut:1));
         source.intensity = Mathf.Clamp(fade*layer.opacity * layer.glow * (1 + layer.pulse * Mathf.Sin(t * 5)), 0, 8);
+    }
+}
+public sealed class AetherPhase : MonoBehaviour
+{
+    public bool paused;
+    float duration=.1f, clock;
+    Project source;
+    bool loop;
+    public void Init(Project p){
+        source=p;
+        foreach(var l in p.layers){duration=Mathf.Max(duration,l.duration+l.delay); loop|=l.loop;}
+        Seek(0);
+    }
+    void Update(){if(!paused)Seek(clock+Time.deltaTime);}
+    public void Seek(float t){
+        clock=t;
+        float u=loop?Mathf.Repeat(t,duration)/duration:Mathf.Clamp01(t/duration);
+        float x=u*16;
+        int j=Math.Min(15,(int)x);
+        var e=source.envelope; var d=source.destination;
+        if(e!=null && e.Length==17)transform.localScale=Vector3.one*Mathf.SmoothStep(e[j],e[j+1],x-j);
+        if(d!=null && d.Length==3)transform.localPosition=new Vector3(d[0],d[1],d[2])*Mathf.SmoothStep(0,1,u);
     }
 }
 public static class Runtime
@@ -269,7 +300,7 @@ public static class Runtime
                     body.transform.SetParent(go.transform, false);
                     body.AddComponent<MeshFilter>().sharedMesh = bank.Get(l);
                     var mr = body.AddComponent<MeshRenderer>();
-                    mr.sharedMaterial = ResourcesVfx.Get(1, l.blend == 1, l.frontOnly);
+                    mr.sharedMaterial = ResourcesVfx.Get(1, l.blend == 1, l.frontOnly, l.meshType==0 && l.frontOnly && l.blend==1 && string.IsNullOrEmpty(l.image));
                     var surface = body.AddComponent<Surface>();
                     surface.layer = l;
                     surface.view = mr;
@@ -403,7 +434,7 @@ public static class Runtime
                 for (int j = 0; j < 5; j++)
                     curve.AddKey(j * .25f, Mathf.Clamp(l.curve[j], 0, 5));
                 var sz = ps.sizeOverLifetime;
-                sz.enabled = !sprite || !l.loop;
+                sz.enabled = !sprite || !l.loop || l.animateSize;
                 sz.size = new ParticleSystem.MinMaxCurve(1, curve);
                 var bySpeed = ps.sizeBySpeed;
                 bySpeed.enabled = l.speedSize;
@@ -469,6 +500,8 @@ public static class Runtime
             foreach (var sys in play)
                 if (sys.gameObject.activeInHierarchy)
                     sys.Play(false);
+            if ((p.envelope!=null && p.envelope.Length==17)||(p.destination!=null && p.destination.Length==3))
+                root.AddComponent<AetherPhase>().Init(p);
             return root;
         }
         catch
@@ -479,6 +512,8 @@ public static class Runtime
     }
     public static void Control(GameObject root, string op)
     {
+        var phase=root.GetComponent<AetherPhase>();
+        if(phase!=null){ phase.paused=op!="play"; if(op=="stop")phase.Seek(0); }
         foreach (var ps in root.GetComponentsInChildren<ParticleSystem>(true))
         {
             if (op == "pause")

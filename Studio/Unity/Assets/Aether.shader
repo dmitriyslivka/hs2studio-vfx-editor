@@ -1,6 +1,7 @@
 Shader "Aether/Particle" {
  Properties {
   _TintColor("Tint",Color)=(1,1,1,1)
+  _DepthWrite("Depth write",Float)=0
   _Cull("Cull",Float)=0
   _Soft("V softness",Float)=0
   _Ripple("Ripple",Float)=0
@@ -20,7 +21,7 @@ Shader "Aether/Particle" {
  SubShader {
   Tags {"Queue"="Transparent" "RenderType"="Transparent" "IgnoreProjector"="True"}
   Blend SrcAlpha [_Dst]
-  Cull [_Cull] Lighting Off ZWrite Off
+  Cull [_Cull] Lighting Off ZWrite [_DepthWrite]
   Pass {
    CGPROGRAM
    #pragma vertex vert
