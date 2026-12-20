@@ -94,6 +94,7 @@ public sealed class MeshBank : MonoBehaviour
             return m;
         int n = l.segments, k = l.meshType, h = k == 0 ? n / 2 : k==2 ? 20 : k == 6 ? 1 : k == 3 || k == 4 ? 3 : 8;
         var p = new List<Vector3>();
+        if(k>=9)h=32; if(k==11){h=3;n=6;}
         var uv = new List<Vector2>();
         var tri = new List<int>();
         if (k == 8)
@@ -105,7 +106,12 @@ public sealed class MeshBank : MonoBehaviour
                     float u = (float)i / n, v = (float)j / h, a = u * 2 * Mathf.PI, b = v * 2 * Mathf.PI,
                           r = l.radius, w = l.width;
                     Vector3 d = new Vector3(Mathf.Sin(a), 0, Mathf.Cos(a)), q;
-                    if (k == 0)
+                    float phase=l.seed%31, t=2*v-1;
+                    if(k==9) q=new Vector3(r*v*Mathf.Cos(a), r*v*Mathf.Sin(a), -l.height*Mathf.Pow(1-v,3)+l.warp*v*(Mathf.Sin(5*a+9*v)+.4f*Mathf.Sin(11*a+phase)));
+                    else if(k==10) q=new Vector3(r*(2*u-1)+l.warp*Mathf.Sin(v*6+phase)*.4f,l.height*t*.5f,l.warp*(Mathf.Sin(u*8+v*3)+.3f*Mathf.Sin(u*19-phase)));
+                    else if(k==11){float dist=r*new float[]{.55f,1,.73f,0}[j]*(1+.15f*Mathf.Sin(a*2+phase));q=new Vector3(dist*Mathf.Cos(a)+v*v*l.warp,l.height*(new float[]{0,.25f,.75f+.06f*Mathf.Sin(a+phase),1}[j]-.5f),dist*Mathf.Sin(a));}
+                    else if(k==12){float angle=a*l.turns,dist=r*(.23f+.77f*u)+w*t*Mathf.Sin(Mathf.PI*u)+l.warp*Mathf.Sin(3*angle+phase);q=new Vector3(dist*Mathf.Cos(angle),l.height*(u-.5f)+w*t*Mathf.Cos(angle),dist*Mathf.Sin(angle));}
+                    else if (k == 0)
                         q = r * (d * Mathf.Sin(b * .5f) - Vector3.up * Mathf.Cos(b * .5f));
                     else if (k == 1)
                         q = d * (r + w * Mathf.Cos(b)) + Vector3.up * w * Mathf.Sin(b);
@@ -124,7 +130,7 @@ public sealed class MeshBank : MonoBehaviour
                             w * (k == 6 ? right * (v * 2 - 1)
                                         : right * Mathf.Cos(b) + Vector3.Cross(tangent, right) * Mathf.Sin(b));
                     }
-                    uv.Add(k == 0 && l.image == "plasma.jpg"
+                    uv.Add(k==9?new Vector2(.5f+.5f*v*Mathf.Cos(a),.5f+.5f*v*Mathf.Sin(a)):k == 0 && l.image == "plasma.jpg"
                                ? new Vector2(.5f + q.x * .44f / r, .5f + q.y * .44f / r)
                                : new Vector2(u, v));
                     p.Add(q);
@@ -134,6 +140,7 @@ public sealed class MeshBank : MonoBehaviour
                         tri.AddRange(new[] { f - h - 2, f - 1, f, f - h - 2, f, f - h - 1 });
                     }
                 }
+        if(k==11){var vp=new List<Vector3>();var vt=new List<Vector2>();for(int index=0;index<tri.Count;index++){vp.Add(p[tri[index]]);vt.Add(uv[tri[index]]);tri[index]=index;}p=vp;uv=vt;}
         m = new Mesh();
         meshes[key] = m;
         m.SetVertices(p);
@@ -170,6 +177,9 @@ public sealed class Surface : MonoBehaviour
         block.SetVector("_Scroll", new Vector4(l.scrollX, l.scrollY, 0, 0));
         if(solid){block.SetFloat("_Ripple",l.ripple);block.SetFloat("_Soft",l.edgeSoft);}
         block.SetFloat("_Fresnel", l.fresnel);
+        block.SetFloat("_Taper", (l.meshType==10 || l.meshType==12) && !string.IsNullOrEmpty(l.image)?1:0);
+        block.SetFloat("_Element", solid ? (l.image=="caustic.png" && l.meshType!=10 && l.meshType!=11 ? 20:l.meshType) : 0);
+        block.SetFloat("_Funnel", l.meshType==9?1:0);
         block.SetFloat("_Noise", l.shaderNoise);
         hasMid=ColorUtility.TryParseHtmlString(l.middle ?? "",out mid);
         ColorUtility.TryParseHtmlString(l.color, out start);
@@ -192,14 +202,18 @@ public sealed class Surface : MonoBehaviour
             float u = Mathf.Repeat(Mathf.Max(0, t) / l.duration, 1);
             Color c = !hasMid ? Color.Lerp(start,end,u) : u<l.midAt ? Color.Lerp(start,mid,u/l.midAt) : Color.Lerp(mid,end,(u-l.midAt)/(1-l.midAt));
             float bright = l.glow * (1 + l.pulse * Mathf.Sin(t * 5));
+            int j = Mathf.Min(3, (int)(u * 4));
+            float w=u*4-j;
+            int ease=l.ease==0 ? (l.meshType>=9?4:1) : l.ease;
+            w=ease==2?w*w:ease==3?w*(2-w):ease==4?Mathf.SmoothStep(0,1,w):w;
+            bright*=Mathf.Lerp(l.energyCurve[j],l.energyCurve[j+1],w);
             c *= bright;
-            c.a = l.opacity*Mathf.Min(1,Mathf.Min(l.fadeIn>0?u/l.fadeIn:1,l.fadeOut>0?(1-u)/l.fadeOut:1));
+            c.a = l.opacity*Mathf.Lerp(l.alphaCurve[j],l.alphaCurve[j+1],w)*Mathf.Min(1,Mathf.Min(l.fadeIn>0?u/l.fadeIn:1,l.fadeOut>0?(1-u)/l.fadeOut:1));
             block.SetColor("_TintColor", c);
             block.SetColor("_Color", c);
             view.transform.localRotation = Quaternion.Euler(0, l.orbit * t * 57.29578f, l.rotation + t * l.spin);
-            int j = Mathf.Min(3, (int)(u * 4));
             view.transform.localScale =
-                Vector3.one * l.size * (l.animateSize ? Mathf.Lerp(l.curve[j], l.curve[j + 1], u * 4 - j) : 1);
+                Vector3.one * l.size * (l.animateSize ? Mathf.Lerp(l.curve[j], l.curve[j + 1], w) : 1);
         }
         else
             block.SetFloat("_Pulse", l.pulse);

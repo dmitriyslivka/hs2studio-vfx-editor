@@ -1,28 +1,10 @@
+import {art} from './art';
 import { useState, useRef, useEffect } from "react";
 import { Search, Star, Play, Pause, FolderOpen } from "lucide-react";
-import {
-  example,
-  preset,
-  names,
-  descriptions,
-  lengthOf,
-  type Project,
-} from "./model";
-import { createScene } from "./scene";
-import { collection } from "./collection";
-export const library: Project[] = [
-  ...collection,
-  ...Array.from({ length: 5 }, (_, i) => ({
-    ...example(i),
-    category: "Объём",
-    description: "Объёмный проект Aether 2",
-  })),
-  ...names.map((_, i) => ({
-    ...preset(i),
-    category: "Классика",
-    description: descriptions[i],
-  })),
-];
+import {lengthOf,type Project} from './model';
+import {createScene} from './scene';
+import {legacy} from './revisions';
+export const library:Project[]=[...legacy,...art];
 const categories = ["Все", ...new Set(library.map((p) => p.category!))];
 function Preview({ project }: { project: Project }) {
   const canvas = useRef<HTMLCanvasElement>(null),
@@ -70,12 +52,12 @@ export function LibraryBrowser({ open }: { open: (p: Project) => void }) {
   const [query, search] = useState(""),
     [cat, filter] = useState("Все"),
     [only, fav] = useState(false),
-    [selected, select] = useState(0),
+    [selected, select] = useState(121),
     [stars, update] = useState<number[]>(() =>
       JSON.parse(localStorage.getItem("lb-stars") || "[]"),
     );
   const results = library
-    .map((p, i) => ({ p, i }))
+    .map((p, i) => ({ p, i })).sort((a,b)=>Number(b.i>=121)-Number(a.i>=121))
     .filter(
       ({ p, i }) =>
         (!only || stars.includes(i)) &&
@@ -131,7 +113,7 @@ export function LibraryBrowser({ open }: { open: (p: Project) => void }) {
                 >
                   <i
                     style={{
-                      backgroundPosition: `${(i % 11) * 10}% ${Math.floor(i / 11) * 10}%`,
+                      ...(i>=121?{backgroundImage:`url(./frames/${i-121}.jpg)`,backgroundSize:'cover',backgroundPosition:'center'}:{backgroundPosition: `${(i % 11) * 10}% ${Math.floor(i / 11) * 10}%`}),
                     }}
                   />
                   <span>{p.name}</span>
@@ -156,7 +138,8 @@ export function LibraryBrowser({ open }: { open: (p: Project) => void }) {
               <FolderOpen />
               Открыть проект
             </button>
-            {p.category === "Рей" && (
+            {current.i>=121&&current.i<147&&<a target="_blank" rel="noreferrer" href={`./frames/sheet${current.i-121}.jpg`}>До / после · ракурсы и фазы</a>}
+            {p.category === "Рей" && current.i<121 && (
               <a href="./rei.jpg" download>
                 Скачать ракурсы Рей
               </a>
@@ -170,6 +153,7 @@ export function LibraryBrowser({ open }: { open: (p: Project) => void }) {
         <span>
           {results.length} из {library.length}
         </span>
+        <a href="./review.html" target="_blank" rel="noreferrer">Галерея 2.2</a>
         <a href="./atlas.jpg" download>
           Контактный лист
         </a>

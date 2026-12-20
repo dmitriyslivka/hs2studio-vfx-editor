@@ -16,7 +16,7 @@ const result = await build({
   write: false,
   format: "esm",
 });
-const { travel, geometry, example, layer, parse, readObj, preset } =
+const { sampleKeys,travel, geometry, example, layer, parse, readObj, preset } =
   await import(
     "data:text/javascript;base64," +
       Buffer.from(result.outputFiles[0].contents).toString("base64")
@@ -48,7 +48,9 @@ for (const d of [
   { parent: 1 },
   { segments: 4096 },
   { kind: -1 },
-  { meshType: 9 },
+  { meshType: 13 },
+  { ease:5 }, { alphaCurve:[1] },{energyCurve:[1,1,3,1,1]},
+  { meshType: -1 },
   { rate: 1001 },
   { middle: "#zzzzzz" },
   { midAt: 1 },
@@ -70,11 +72,14 @@ for (const x of [
   JSON.stringify({ ...example(), layers: Array(33).fill(layer()) }),
 ])
   assert.throws(() => parse(x));
-for (let k = 0; k < 8; k++) {
+for (let k = 0; k <= 12; k++) {
+  if(k===8)continue;
+  parse(JSON.stringify({...example(),layers:[layer(10,"test","#ffffff",{meshType:k})]}));
   const g = geometry({ ...layer(), meshType: k });
-  assert(g.index.count >= 6);
+  assert((g.index?.count ?? g.attributes.position.count) >= 6);
   assert(g.attributes.position.count < 65535);
-  assert(g.index.array.every((x) => x < g.attributes.position.count));
+  if(g.index)assert(g.index.array.every((x) => x < g.attributes.position.count));
+  else assert.equal(k,11);
   assert(g.attributes.position.array.every(Number.isFinite));
   g.computeBoundingBox();
   assert(g.boundingBox.max.x > g.boundingBox.min.x);
@@ -89,7 +94,7 @@ const fields = {};
 for (const [, type, decl] of src.matchAll(
   /public\s+(float\[\]|int|float|string|bool)\s+([^;]+);/g,
 ))
-  for (const field of type === "float[]" ? ["curve"] : decl.split(","))
+  for (const field of type === "float[]" ? [decl.split("=")[0].trim()] : decl.split(","))
     fields[field.split("=")[0].trim()] = {
       int: "number",
       float: "number",
@@ -101,6 +106,8 @@ assert.deepEqual(
   fields,
   Object.fromEntries(Object.entries(layer()).map(([k, v]) => [k, typeof v])),
 );
+for(const [ease,value] of [[1,.5],[2,.25],[3,.75],[4,.5]])assert.equal(sampleKeys([0,1,0,1,0],.125,ease),value);
+
 const ramp = { ...layer(), life: 2, speedStart: 0, speedMid: 1, speedEnd: 2 };
 assert.equal(travel(ramp, 0), 0);
 assert.equal(travel(ramp, 1), 0.5);
@@ -109,6 +116,7 @@ const old = JSON.parse(read("Studio/Projects/Volume01.json", "utf8"));
 const migrated = parse(JSON.stringify(old));
 assert.equal(migrated.layers[0].speedEnd, 1);
 assert.equal(migrated.layers[0].midAt, 0.5);
+assert.deepEqual(migrated.layers[0].alphaCurve,[1,1,1,1,1]);
 assert.equal(parse(JSON.stringify({ ...old, quality: 3 })).quality, 3);
 assert.throws(() => parse(JSON.stringify({ ...old, quality: 4 })));
 for (const meshType of [2, 7]) {

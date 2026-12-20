@@ -1,3 +1,8 @@
+import {capture} from './capture';
+import {art,original} from './art';
+import {Before,Shelf,Quick,laneColors} from './Workspace';
+import {Columns2} from 'lucide-react';
+import './studio.css';
 import { LibraryBrowser } from "./Library";
 import { pack, unpack, estimate } from "./bundle";
 import {
@@ -8,7 +13,6 @@ import {
   Waves,
   Eclipse,
 } from "lucide-react";
-import { collection } from "./collection";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Activity,
@@ -17,7 +21,6 @@ import {
   Camera,
   Check,
   ChevronDown,
-  ChevronRight,
   CircleDashed,
   CircleDot,
   Clipboard,
@@ -29,7 +32,7 @@ import {
   FilePlus2,
   FolderOpen,
   Focus,
-  Grid2X2,
+
   Grid3x3,
   GripVertical,
   Hand,
@@ -84,12 +87,12 @@ import {
 } from "./model";
 const key = "aether-2:",
   draft = key + "draft",
-  saved = key + "saved:";
+  templates=key+"templates:", saved = key + "saved:";
 function boot() {
   try {
     return parse(localStorage.getItem(draft) ?? "");
   } catch {
-    return collection[0];
+    return art[0];
   }
 }
 function icon(l: Layer) {
@@ -143,7 +146,7 @@ function Button({
     </button>
   );
 }
-const views = ["Перспектива", "Спереди", "Сверху", "Сбоку"],
+const views = ["Перспектива", "Спереди", "Сверху", "Сбоку", "Три четверти", "Сзади"],
   tools: [Tool, LucideIcon, string][] = [
     ["select", MousePointer2, "Выбор"],
     ["translate", Move, "Перемещение"],
@@ -151,9 +154,9 @@ const views = ["Перспектива", "Спереди", "Сверху", "Сб
     ["scale", Scaling, "Масштаб"],
     ["pan", Hand, "Панорама"],
   ];
-const cards = ["Портал", "Огненный вихрь", "Кристаллы", "Печать"];
 export default function App() {
   const [p, setP] = useState(boot),
+    [compare,compareWith]=useState(false),[detail,details]=useState(false),
     [bg, background] = useState(0),
     [figure, mannequin] = useState(false),
     [solo, isolate] = useState(false),
@@ -188,7 +191,7 @@ export default function App() {
   const cost = estimate(p);
   const l = p.layers[idx],
     duration = lengthOf(p),
-    dialog = ["library", "saved", "new", "settings", "rename", "add"].includes(
+    dialog = ["library", "saved", "templates", "template", "new", "settings", "rename", "add"].includes(
       menu,
     );
   const live = useRef({ time, playing, speed, repeat, duration, patch });
@@ -264,12 +267,12 @@ export default function App() {
   }
   function append(v: Layer) {
     commit({ ...p, layers: [...p.layers, v] }, p.layers.length);
-    setMobile("inspector");
+    setMobile("inspector");details(true);
   }
   function duplicate() {
     if (l) append({ ...l, name: l.name + " · копия", locked: false });
   }
-  function copyGroup() {
+  function subtree() {
     const map = new Map<number, number>(),
       layers: Layer[] = [];
     p.layers.forEach((v, i) => {
@@ -282,17 +285,20 @@ export default function App() {
         });
       }
     });
-    store(layers);
+    return layers;
+  }
+  function copyGroup(){const layers=subtree();store(layers);
     setM("");
     notify("Скопировано слоёв: " + layers.length);
   }
-  function pasteGroup() {
+  function pasteGroup(){insert(group)}
+  function insert(layers:Layer[]) {
     commit(
       {
         ...p,
         layers: [
           ...p.layers,
-          ...group.map((v) => ({
+          ...layers.map((v) => ({
             ...v,
             parent: v.parent ? v.parent + p.layers.length : 0,
           })),
@@ -302,7 +308,7 @@ export default function App() {
     );
   }
   function load(v: Project) {
-    isolate(false);
+    isolate(false);details(false);compareWith(false);
     commit(v, 0);
     play(false);
     setTime(Math.min(2.4, lengthOf(v) * 0.48));
@@ -319,6 +325,12 @@ export default function App() {
       notify(String(e));
     }
     setM("");
+  }
+  const exporting=useRef(false);
+  async function renderFrames(n:number){
+    setM('');if(exporting.current||!scene.current)return;
+    exporting.current=true;play(false);
+    try{await capture(p,scene.current,time,solo?idx:-1,n,notify)}catch(e){notify(String(e))}finally{exporting.current=false}
   }
   function exportFile(png = false) {
     try {
@@ -462,21 +474,6 @@ export default function App() {
       {title}
     </Button>
   );
-  const gallery = (
-    <div className="gallery">
-      {cards.map((v, i) => (
-        <button
-          key={v}
-          style={{
-            backgroundPosition: `${(i % 2) * 100}% ${Math.floor(i / 2) * 100}%`,
-          }}
-          onClick={() => load(collection[[0, 37, 27, 58][i]])}
-        >
-          <span>{v}</span>
-        </button>
-      ))}
-    </div>
-  );
   const layerActions = (
     <div className="popup">
       {act("Дублировать", Copy, duplicate)}
@@ -485,6 +482,8 @@ export default function App() {
         setM("");
       })}
       {act("Копировать группу", Layers3, copyGroup)}
+      {act("Дублировать группу", Copy,()=>insert(subtree()))}
+      {act("Сохранить как шаблон", Save,()=>setM('template'))}
       {group.length > 0 && act("Вставить группу", Clipboard, pasteGroup)}
       {act("Копировать параметры", Clipboard, () => {
         copy(l);
@@ -584,10 +583,10 @@ export default function App() {
               return (
                 <button
                   key={i}
-                  onClick={() => setI(i)}
+                  onClick={() => {setI(i);details(true)}}
                   className={idx === i ? "focus" : ""}
                 >
-                  <I style={{ color: v.color }} />
+                  <I style={{ color: laneColors[i%5] }} />
                   {v.name}
                 </button>
               );
@@ -618,7 +617,7 @@ export default function App() {
                   style={{
                     marginLeft: `${(100 * v.delay) / duration}%`,
                     width: `${(100 * v.duration) / duration}%`,
-                    color: v.color,
+                    color: laneColors[i%5],
                     opacity: v.visible ? 1 : 0.2,
                   }}
                 >
@@ -666,7 +665,7 @@ export default function App() {
             <path fill="url(#brand)" d="M18 0 36 32H28L18 13 8 32H0Z" />
             <path fill="#c6a7ff" d="M18 19 24 30 18 27 12 30Z" />
           </svg>
-          Aether <strong>VFX</strong>
+          Aether <strong>VFX</strong><small>2.2</small>
         </div>
         <div className="anchor">
           <button className="projectBtn" onClick={() => popup("project")}>
@@ -680,6 +679,7 @@ export default function App() {
                 commit({ ...p, name: p.name + " — копия" }),
               )}
               {!!group.length && act("Вставить группу", Layers3, pasteGroup)}
+              {act("Шаблоны групп",Layers3,()=>setM('templates'))}
               {act("Новый проект", FilePlus2, () => setM("new"))}
               {act("Мои проекты", FolderOpen, () => setM("saved"))}
               {act("Импорт JSON / ZIP", Upload, () => {
@@ -717,11 +717,11 @@ export default function App() {
           icon={Library}
           action={() => setM("library")}
         >
-          <span>Библиотека</span>
+          <span>Каталог</span>
         </Button>
         <div className="separator" />
         <button className="title" onClick={() => setM("rename")}>
-          {p.name}
+          <Sparkles/>{p.name}
           <Pencil />
         </button>
         <div className="spacer" />
@@ -762,7 +762,7 @@ export default function App() {
                 {cost.particles > cost.budget || cost.lights > 3
                   ? "⚠ Превышен бюджет: часть слоёв будет ограничена. "
                   : ""}
-                Частицы, свет и события могут отличаться.{" "}
+                Частицы, свет и события могут отличаться. {p.layers.some(l=>l.meshType>=9)&&"Для новых форм нужен плагин 2.2. "}{" "}
                 {p.layers.some(
                   (l) =>
                     l.ripple ||
@@ -787,6 +787,8 @@ export default function App() {
               })}
               {act("Studio · JSON", FileJson, () => exportFile())}
               {act("Снимок PNG", Camera, () => exportFile(true))}
+              {act("Свечение · PNG с альфой",Camera,()=>renderFrames(1))}
+              {act("Свечение · 48 PNG в ZIP",Download,()=>renderFrames(48))}
               <a href="./Aether-source.zip" download>
                 <Download />
                 Исходники + Studio
@@ -796,7 +798,7 @@ export default function App() {
         </div>
       </header>
       <nav>
-        {["Слои", "Сцена", "Инспектор"].map((v, i) => (
+        {["Библиотека", "Сцена", "Инспектор"].map((v, i) => (
           <button
             key={v}
             className={
@@ -809,90 +811,10 @@ export default function App() {
         ))}
       </nav>
       <aside className="left">
-        <div className="panelTitle">
-          <Layers3 />
-          Слои
-          {solo && (
-            <button className="active" onClick={() => isolate(false)}>
-              Соло ×
-            </button>
-          )}
-          <span className="badge">{p.layers.length}</span>
-          <div className="spacer" />
-          <Button
-            icon={Plus}
-            title="Добавить слой"
-            cls="add"
-            action={() => setM("add")}
-          />
-        </div>
-        <div className="layerList">
-          {p.layers.map((v, i) => {
-            const I = icon(v);
-            return (
-              <div
-                draggable
-                onDragStart={() => (drag.current = i)}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={() => move(i)}
-                className={
-                  "layer " +
-                  (i === idx ? "chosen " : "") +
-                  (!v.visible ? "hiddenLayer" : "")
-                }
-                key={i}
-                onClick={() => setI(i)}
-                onDoubleClick={() => {
-                  setMobile("inspector");
-                  name.current?.select();
-                }}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  setI(i);
-                  setM("context");
-                }}
-              >
-                <GripVertical />
-                <I style={{ color: v.color }} />
-                <span title={v.name}>
-                  {v.parent ? "↳ " : ""}
-                  {v.name}
-                </span>
-                <Button
-                  title={v.visible ? "Скрыть" : "Показать"}
-                  icon={v.visible ? Eye : EyeOff}
-                  action={() => patch({ visible: !v.visible }, i)}
-                />
-                <Button
-                  title={v.locked ? "Разблокировать" : "Блокировать"}
-                  icon={v.locked ? Lock : LockOpen}
-                  active={v.locked}
-                  action={() => patch({ locked: !v.locked }, i)}
-                />
-                {menu === "context" && idx === i && layerActions}
-              </div>
-            );
-          })}
-          {!l && (
-            <button className="empty" onClick={() => setM("add")}>
-              <Plus />
-              Добавить слой
-            </button>
-          )}
-        </div>
-        <div className="presets">
-          <div className="panelTitle">
-            <Grid2X2 />
-            Пресеты
-            <div className="spacer" />
-            <button onClick={() => setM("library")}>
-              Все <ChevronRight />
-            </button>
-          </div>
-          {gallery}
-        </div>
+        <Shelf expanded={menu==='library'} current={p} expand={()=>setM('library')} load={load}/>
       </aside>
-      <div className={"viewport" + (bg === 2 ? " checker" : "")}>
+      <div className={"viewport" +(compare&&original(p)?" comparing":"") + (bg === 2 ? " checker" : "")}>
+        {compare&&original(p)&&<><Before source={scene.current} project={p} time={time} grid={grid} view={view} bg={bg} figure={figure}/><b className="after">2.2 · После</b></>}
         <canvas ref={canvas} />
         <div className="topLeft anchor">
           <button className="glass" onClick={() => popup("views")}>
@@ -909,6 +831,8 @@ export default function App() {
           )}
         </div>
         <div className="topRight glass">
+          {original(p)&&<Button title="Сравнить с 2.1" icon={Columns2} active={compare} action={()=>compareWith(!compare)}/>}
+          <Button title="Снимок PNG" icon={Camera} action={()=>exportFile(true)}/>
           <Button
             icon={Contrast}
             title={"Фон: " + ["тёмный", "светлый", "шахматный"][bg]}
@@ -993,7 +917,81 @@ export default function App() {
             action={() => setM("settings")}
           />
         </div>
-        {l && (
+        <div className="modes"><button className={!detail?'on':''} onClick={()=>details(false)}>Эффект</button><button disabled={!l} className={detail?'on':''} onClick={()=>details(true)}>Слой</button></div>
+        {!detail&&<div className="whole scroll"><Quick p={p} update={(v,k)=>commit(v,idx,k)}/>
+        <div className="panelTitle">
+          <Layers3 />
+          Слои
+          {solo && (
+            <button className="active" onClick={() => isolate(false)}>
+              Соло ×
+            </button>
+          )}
+          <span className="badge">{p.layers.length}</span>
+          <div className="spacer" />
+          <Button
+            icon={Plus}
+            title="Добавить слой"
+            cls="add"
+            action={() => setM("add")}
+          />
+        </div>
+        <div className="layerList">
+          {p.layers.map((v, i) => {
+            const I = icon(v);
+            return (
+              <div
+                draggable
+                onDragStart={() => (drag.current = i)}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={() => move(i)}
+                className={
+                  "layer " +
+                  (i === idx ? "chosen " : "") +
+                  (!v.visible ? "hiddenLayer" : "")
+                }
+                key={i}
+                onClick={() => {setI(i);details(true)}}
+                onDoubleClick={() => {
+                  setMobile("inspector");
+                  name.current?.select();
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setI(i);
+                  setM("context");
+                }}
+              >
+                <GripVertical />
+                <I style={{ color: laneColors[i%5] }} />
+                <span title={v.name}>
+                  {v.parent ? "↳ " : ""}
+                  {v.name}
+                </span>
+                <Button
+                  title={v.visible ? "Скрыть" : "Показать"}
+                  icon={v.visible ? Eye : EyeOff}
+                  action={() => patch({ visible: !v.visible }, i)}
+                />
+                <Button
+                  title={v.locked ? "Разблокировать" : "Блокировать"}
+                  icon={v.locked ? Lock : LockOpen}
+                  active={v.locked}
+                  action={() => patch({ locked: !v.locked }, i)}
+                />
+                {menu === "context" && idx === i && layerActions}
+              </div>
+            );
+          })}
+          {!l && (
+            <button className="empty" onClick={() => setM("add")}>
+              <Plus />
+              Добавить слой
+            </button>
+          )}
+        </div>
+</div>}
+        {detail&&l && (
           <div className="selection">
             <div style={{ color: l.color, backgroundColor: l.color + "18" }}>
               {(() => {
@@ -1028,7 +1026,7 @@ export default function App() {
             </div>
           </div>
         )}
-        <Inspector p={p} index={idx} patch={patch} notify={notify} />
+        {detail&&<Inspector p={p} index={idx} patch={patch} notify={notify} />}
       </aside>
       {timeline}
       <footer>
@@ -1040,7 +1038,7 @@ export default function App() {
         <div className="separator" />
         <Activity /> {stats.count.toLocaleString("ru")} частиц
         <div className="spacer" />
-        HS2 Studio NEO V2 <div className="separator" /> Aether VFX 2.1
+        HS2 Studio NEO V2 <div className="separator" /> Aether VFX 2.2
       </footer>
       {dialog && (
         <div
@@ -1056,7 +1054,7 @@ export default function App() {
                   {
                     new: "Новый проект",
                     rename: "Имя проекта",
-                    saved: "Мои проекты",
+                    saved: "Мои проекты",templates:'Вставить группу',template:'Сохранить группу', 
                     library: "Библиотека пресетов",
                     settings: "Настройки проекта",
                     add: "Добавить слой",
@@ -1067,6 +1065,9 @@ export default function App() {
               <Button title="Закрыть" action={() => setM("")} icon={X} />
             </div>
             <div className="modalBody">
+              {menu==='template'&&l&&<form onSubmit={e=>{e.preventDefault();const text=String(new FormData(e.currentTarget).get('label')||'').trim();if(!text||localStorage.getItem(templates+text))return notify('Выберите свободное имя');try{const data=project(text,subtree());parse(JSON.stringify(data));localStorage.setItem(templates+text,JSON.stringify(data));setM('');notify('Шаблон сохранён')}catch(e){notify(String(e))}}}>
+               <label>Имя шаблона<input required autoFocus name="label" defaultValue={l.name} maxLength={80}/></label><p>Группа включает дочерние слои. Пользовательские файлы сохраняйте отдельно в ZIP.</p><button className="primary">Сохранить</button></form>}
+              {menu==='templates'&&<>{!Object.keys(localStorage).some(k=>k.startsWith(templates))&&<p>Для создания шаблона откройте меню слоя → Сохранить как шаблон.</p>}{Object.keys(localStorage).filter(k=>k.startsWith(templates)).map(k=><div key={k} className="row">{act(k.slice(templates.length),Layers3,()=>{try{insert(parse(localStorage.getItem(k)!).layers)}catch(e){notify(String(e))}})}<Button title="Удалить шаблон" icon={Trash2} action={()=>{localStorage.removeItem(k);setM('')}}/></div>)}</>}
               {menu === "add" && (
                 <div className="choices">
                   {[10, 11, 0, 4, 1, 2, 3, 5, 6, 7, 8, 9].map((k) => {
@@ -1149,11 +1150,11 @@ export default function App() {
                         <input name="author" defaultValue={p.author} />
                       </label>
                       <label>
-                        Качество · лимит частиц
+                        Качество · меши и частицы
                         <select name="quality" defaultValue={p.quality}>
                           {[2000, 6000, 12000, 24000].map((v, i) => (
                             <option key={v} value={i}>
-                              {["Низкое", "Среднее", "Высокое", "Кадр"][i]} ·{" "}
+                              {["Preview", "Standard", "High", "Cinematic"][i]} ·{" "}
                               {v}
                             </option>
                           ))}

@@ -1,4 +1,4 @@
-import { travel } from "./model";
+import { travel,sampleKeys } from "./model";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
@@ -7,6 +7,22 @@ import type { Layer, Project } from "./model";
 import { software } from "./software";
 export type Tool = "select" | "translate" | "rotate" | "scale" | "pan";
 export const images = new Map<string, string>([
+  ["cinder.png","./cinder.png"],
+  ["smog.png","./smog.png"],
+  ["tongue.png","./tongue.png"],
+  ["flake.png","./flake.png"],
+  ["caustic.png","./caustic.png"],
+  ["fissures.png","./fissures.png"],
+  ["astral.jpg","./astral.jpg"],
+  ["flame.jpg","./flame.jpg"],
+  ["frost.jpg","./frost.jpg"],
+  ["arc.jpg","./arc.jpg"],
+  ["spirit.jpg","./spirit.jpg"],
+  ["aqua.jpg","./aqua.jpg"],
+  ["seal.jpg","./seal.jpg"],
+  ["plasma2.jpg","./plasma2.jpg"],
+  ["rift.jpg","./rift.jpg"],
+  ["mist.jpg","./mist.jpg"],
   ["plasma.jpg", "./plasma.jpg"],
   ["vortex.jpg", "./vortex.jpg"],
   ["glyph.png", "./glyph.png"],
@@ -46,11 +62,7 @@ function random(seed: number) {
   return () => (s = (Math.imul(1664525, s) + 1013904223) >>> 0) / 4294967296;
 }
 const add = T.AdditiveBlending;
-function curve(l: Layer, u: number) {
-  const x = Math.min(3.9999, Math.max(0, u * 4)),
-    j = Math.floor(x);
-  return T.MathUtils.lerp(l.curve[j], l.curve[j + 1], x - j);
-}
+function curve(l:Layer,u:number){return sampleKeys(l.curve,u,l.ease||(l.meshType>=9?4:1))}
 export function createScene(
   canvas: HTMLCanvasElement,
   select: (i: number) => void,
@@ -74,7 +86,7 @@ export function createScene(
       : software(canvas);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   camera.position.set(0, 1.78, 7.2);
-  scene.background = new T.Color("#090913");
+  scene.background = new T.Color("#070b14");
   const figure = new T.Group();
   scene.add(figure);
   figure.visible = false;
@@ -144,13 +156,14 @@ export function createScene(
     new T.Float32BufferAttribute(vertices, 3),
   );
   floor.geometry.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
-  floor.rotation.y = 0.49;
+  floor.rotation.y = 0.21;
   floor.position.y = -1.62;
   floor.material.transparent = true;
-  floor.material.opacity = 0.55;
+  floor.material.opacity = 0.42;
   floor.material.depthWrite = false;
+  floor.renderOrder=-1000;
   scene.add(floor);
-  scene.fog = new T.FogExp2(0x090913, 0.105);
+  scene.fog = new T.FogExp2(0x070b14, 0.103);
   let dirty = true,
     previous = -1;
   function invalidate() {
@@ -167,11 +180,14 @@ export function createScene(
   const glow = gradient(),
     ring = gradient(true),
     textures = new Map<string, T.Texture>();
+  const pending=new Map<string,Promise<boolean>>();
   function texture(name: string) {
     const url = images.get(name);
     if (!url) return null;
     if (!textures.has(url)) {
-      const t = new T.TextureLoader().load(url, invalidate);
+      let done!:(ok:boolean)=>void;
+      pending.set(url,new Promise<boolean>(r=>done=r));
+      const t = new T.TextureLoader().load(url,()=>{invalidate();done(true)},undefined,()=>done(false));
       t.colorSpace = T.SRGBColorSpace;
       t.wrapS = t.wrapT = T.RepeatWrapping;
       textures.set(url, t);
@@ -199,6 +215,8 @@ export function createScene(
   function build(p: Project, solo = -1) {
     invalidate();
     clean();
+    renderer.setPixelRatio(Math.min([.75,1,2,2][p.quality],window.devicePixelRatio*(p.quality===3?1.5:1)));
+    if(canvas.clientWidth&&canvas.clientHeight)renderer.setSize(canvas.clientWidth,canvas.clientHeight,false);
     let budget = [2000, 6000, 12000, 24000][p.quality];
     let lights = 0;
     p.layers.forEach((l, id) => {
@@ -286,9 +304,13 @@ export function createScene(
               : T.DoubleSide,
         });
         material.forceSinglePass = true;
-        const o = new T.Mesh(geometry(l), material);
+        const detail=l.meshType>=9 ? {...l,segments:Math.max(12,Math.min(192,Math.round(l.segments*[.38,.7,1,1.6][p.quality])))}:l;
+        const o = new T.Mesh(geometry(detail), material);
         body.add(o);
         const shared = { value: 0 };
+        const surface=l.meshType===10 ? 'diffuseColor.a*=.3+.7*smoothstep(.02,.38,abs(normalize(edgeNormal).z));' :
+          l.meshType===11 ? `vec3 face=normalize(edgeNormal);float gloss=pow(abs(dot(face,normalize(vec3(.35,.8,.6)))),6.);outgoingLight+=vec3(.28,.6,1.)*gloss;diffuseColor.a*=.78+1.75*gloss;` :
+          l.image==='caustic.png' ? `vec3 waterN=normalize(edgeNormal+vec3(sin(pos.y*26.+clock),cos(pos.x*34.-clock*3.),0.)*.22);float shine=pow(abs(dot(waterN,normalize(vec3(.18,.64,.75)))),12.);outgoingLight+=vec3(.3,.74,1.)*shine;diffuseColor.a*=1.62+1.6*shine;`:'';
         material.onBeforeCompile = (s) => {
           s.uniforms.clock = shared;
           s.fragmentShader =
@@ -296,11 +318,11 @@ export function createScene(
             s.fragmentShader
               .replace(
                 "#include <map_fragment>",
-                `#ifdef USE_MAP\nvec2 pos=vMapUv+clock*vec2(${l.scrollX.toFixed(5)},${l.scrollY.toFixed(5)});pos+=${(l.shaderNoise * 0.025).toFixed(6)}*sin(pos.yx*27.+clock*2.);vec4 sampleColor=texture2D(map,pos); diffuseColor*=sampleColor;\n#endif`,
+                `#ifdef USE_MAP\nvec2 pos=vMapUv+clock*vec2(${l.scrollX.toFixed(5)},${l.scrollY.toFixed(5)});pos+=${(l.shaderNoise * 0.025).toFixed(6)}*sin(pos.yx*27.+clock*2.);${l.meshType===9?`vec2 d=pos-.5;float r=length(d);float w=.055*sin(24.*r-clock*1.6)+.023*sin(45.*r+clock);pos=.5+mat2(cos(w),sin(w),-sin(w),cos(w))*d;`:''}vec4 sampleColor=texture2D(map,pos); diffuseColor*=sampleColor;\n#endif`,
               )
               .replace(
                 "#include <opaque_fragment>",
-                `if(${l.edgeSoft.toFixed(5)}>0.)diffuseColor.a*=smoothstep(0.,${Math.max(0.0001, l.edgeSoft).toFixed(5)},min(edgeV,1.-edgeV));outgoingLight*=1.+${l.fresnel.toFixed(5)}*pow(1.-abs(normalize(vNormal).z),3.);\n#include <opaque_fragment>`,
+                `${surface}${map&&[10,12].includes(l.meshType)?'diffuseColor.a*=smoothstep(0.,.085,min(vMapUv.x,1.-vMapUv.x));':''}if(${l.edgeSoft.toFixed(5)}>0.)diffuseColor.a*=smoothstep(0.,${Math.max(0.0001, l.edgeSoft).toFixed(5)},min(edgeV,1.-edgeV));outgoingLight*=1.+${l.fresnel.toFixed(5)}*pow(1.-abs(normalize(vNormal).z),3.);\n#include <opaque_fragment>`,
               );
           s.vertexShader =
             "uniform float clock;\n" +
@@ -318,7 +340,7 @@ export function createScene(
         };
         material.customProgramCacheKey = () =>
           [
-            l.shaderNoise,
+            surface,l.meshType, l.shaderNoise,
             l.scrollX,
             l.scrollY,
             l.edgeSoft,
@@ -371,7 +393,8 @@ export function createScene(
           tint(material.color, u);
           if (map && l.meshType === 0)
             material.color.lerp(new T.Color(0xffffff), 0.44);
-          material.opacity = a;
+          const interpolation=l.ease||(l.meshType>=9?4:1);
+          material.opacity = a*sampleKeys(l.energyCurve,u,interpolation)*sampleKeys(l.alphaCurve,u,interpolation);
         });
       } else if (l.kind === 4) {
         const light = new T.PointLight(start, l.glow, l.size * 4);
@@ -613,9 +636,16 @@ export function createScene(
   });
   resize.observe(canvas);
   return {
+    pose(){return {eye:camera.position,center:controls.target}},
+    follow(pose:{eye:T.Vector3,center:T.Vector3}){
+      if(!pose.eye.equals(camera.position)||!pose.center.equals(controls.target)){
+        camera.position.copy(pose.eye);controls.target.copy(pose.center);camera.lookAt(pose.center);invalidate();
+      }
+    },
+    async ready(){for(const [url,result] of pending)if(!await result)throw Error('Не удалось загрузить '+url)},
     backdrop(mode: number, person: boolean) {
       scene.background =
-        mode === 2 ? null : new T.Color(mode ? "#b5bac8" : "#090913");
+        mode === 2 ? null : mode===3?new T.Color(0):new T.Color(mode ? "#b5bac8" : "#070b14");
       figure.visible = person;
       invalidate();
     },
@@ -626,7 +656,9 @@ export function createScene(
       if (direction === "Спереди") camera.position.set(0, 0, 7.4);
       if (direction === "Сверху") camera.position.set(0, 7.4, 0.001);
       if (direction === "Сбоку") camera.position.set(7.4, 0, 0);
-      controls.update();
+      if(direction==='Сзади')camera.position.set(0,0,-7.4);
+      if(direction==='Три четверти')camera.position.set(5,1.5,5.2);
+      controls.update();invalidate();
     },
     configure(id: number, mode: Tool, grid: boolean, local: boolean) {
       invalidate();

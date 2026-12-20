@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace Aether
 {
-[BepInPlugin(Id, "Aether VFX", "2.1.0"), BepInProcess("StudioNEOV2"), BepInDependency(KKAPI.KoikatuAPI.GUID)]
+[BepInPlugin(Id, "Aether VFX", "2.2.0"), BepInProcess("StudioNEOV2"), BepInDependency(KKAPI.KoikatuAPI.GUID)]
 public class Plugin : BaseUnityPlugin
 {
     public const string Id = "org.aethervfx.hs2.studio.67da32d5";
@@ -117,8 +117,9 @@ public sealed class Controller : SceneCustomFunctionController
         try
         {
             var bank = probe.AddComponent<MeshBank>();
-            for (int i = 0; i < 8; i++)
+            for (int i = 0; i <= 12; i++)
             {
+                if(i==8)continue;
                 var mesh = bank.Get(new Layer { meshType = i });
                 if (mesh.vertexCount == 0 || mesh.triangles.Length < 3)
                     throw new Exception("Mesh " + i);
@@ -133,12 +134,12 @@ public sealed class Controller : SceneCustomFunctionController
         }
         ResourcesVfx.Get(1, true);
         ResourcesVfx.Get(1, false);
-        return "OK: " + count + " JSON, 8 meshes, 2 materials";
+        return "OK: " + count + " JSON, 12 meshes, 2 materials";
     }
     static readonly string[] Kinds = { "Частицы", "Ядро", "Орбита", "Ореол", "Свет", "Кольцо",
                                        "Шлейф",   "Дым",  "Луч",    "Знак",  "Меш",  "Меш-частицы" };
     static readonly string[] Meshes = { "Сфера",   "Тор",   "Кольцо", "Цилиндр", "Конус",
-                                        "Спираль", "Лента", "Трубка", "OBJ" };
+                                        "Спираль", "Лента", "Трубка", "OBJ", "Воронка", "Завеса", "Кристалл", "Поток" };
     bool live;
     string clipboard;
     float due;
@@ -763,6 +764,13 @@ public sealed class Controller : SceneCustomFunctionController
                 }
                 if (page == 5)
                 {
+                    if(l.kind==10){
+                        l.ease=GUILayout.SelectionGrid(l.ease,new[]{"Авто","Linear","In","Out","In/Out"},5);
+                        GUILayout.Label("Интенсивность: 0 / 25 / 50 / 75 / 100 %");
+                        for(int k=0;k<5;k++)l.energyCurve[k]=GUILayout.HorizontalSlider(l.energyCurve[k],0,2);
+                        GUILayout.Label("Прозрачность: 0 / 25 / 50 / 75 / 100 %");
+                        for(int k=0;k<5;k++)l.alphaCurve[k]=GUILayout.HorizontalSlider(l.alphaCurve[k],0,2);
+                    }
                     GUILayout.Label("Размер: 0 / 25 / 50 / 75 / 100 %");
                     foreach (var j in Enumerable.Range(0, 5))
                         l.curve[j] = GUILayout.HorizontalSlider(l.curve[j], 0, 2);

@@ -43,6 +43,27 @@ export function readObj(text: string) {
 }
 export function geometry(l: Layer, width = l.width) {
   const { meshType: k, segments: n, radius: r, height: h } = l;
+  if(k>=9){
+    const p:number[]=[], uv:number[]=[], indices:number[]=[], rows=k===11?3:32;
+    const {sin,cos,PI}=Math;
+    const count=k===11?6:n;
+    for(let i=0;i<=count;i++)for(let j=0;j<=rows;j++){
+      const u=i/count, v=j/rows, a=u*2*PI, t=v*2-1, x=u*2-1, phase=l.seed%31;
+      if(k===9){
+        const d=r*v, depth=-h*Math.pow(1-v,3)+l.warp*v*(sin(5*a+v*9)+0.4*sin(11*a+phase));
+        p.push(d*cos(a),d*sin(a),depth);uv.push(.5+.5*v*cos(a),.5+.5*v*sin(a));
+      } else {
+        if(k===10)p.push(r*x+l.warp*sin(v*6+phase)*.4,h*t*.5,l.warp*(sin(u*8+v*3)+.3*sin(u*19-phase)));
+        if(k===11){const d=r*[.55,1,.73,0][j]*(1+.15*sin(a*2+phase));p.push(d*cos(a)+v*v*l.warp,h*([0,.25,.75+.06*sin(a+phase),1][j]-.5),d*sin(a));}
+        if(k===12){const b=a*l.turns,d=r*(.23+.77*u)+width*t*sin(PI*u)+l.warp*sin(3*b+phase);p.push(d*cos(b),h*(u-.5)+width*t*cos(b),d*sin(b));}
+        uv.push(u,v);
+      }
+      const f=p.length/3-1;if(i*j)indices.push(f-rows-2,f-1,f,f-rows-2,f,f-rows-1);
+    }
+    let g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(indices);
+    if(k===11)g=g.toNonIndexed();g.computeVertexNormals();
+    if(k<=10)g.userData.sheet=[r,k===9?r:h/2];return g;
+  }
   if (k === 8)
     return objects.get(l.meshFile)?.clone() ?? new T.BufferGeometry();
   if (k === 0) {

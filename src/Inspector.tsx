@@ -16,7 +16,7 @@ import {
   Workflow,
   type LucideIcon,
 } from "lucide-react";
-import { meshes, shapes, types, type Project, type Layer } from "./model";
+import { sampleKeys,meshes, shapes, types, type Project, type Layer } from "./model";
 import { images } from "./scene";
 import { objects, readObj } from "./geometry";
 export type Patch = (d: Partial<Layer>) => void;
@@ -166,7 +166,7 @@ export default function Inspector({
       missing = name && !(obj ? objects : images).has(name);
     return (
       <div className="row">
-        <span>{obj ? "Меш" : "Текстура"}</span>
+        {obj?<span>Меш</span>:<select aria-label="Карта материала" style={{maxWidth:'46%'}} value={name} onChange={e=>patch({image:e.target.value})}><option value="">Без карты</option>{Array.from(images.keys()).map(k=><option key={k}>{k}</option>)}</select>}
         <label className="upload">
           <Upload />
           {missing ? "⚠ " : ""}
@@ -310,13 +310,13 @@ export default function Inspector({
                   <>
                     {range("radius", "Радиус", 0.01, 4)}
                     {range("segments", "Сегменты", 8, 192, 1)}
-                    {[1, 2, 5, 6, 7].includes(l.meshType) &&
+                    {[1, 2, 5, 6, 7, 12].includes(l.meshType) &&
                       range("width", "Толщина", 0.001, 2, 0.001)}
-                    {[2, 7].includes(l.meshType) &&
+                    {[2, 7, 9, 10, 11, 12].includes(l.meshType) &&
                       range("warp", "Изгиб", 0, 1, 0.001)}
                     {l.meshType > 2 && range("height", "Высота", 0.01, 10)}
-                    {l.meshType === 5 && range("turns", "Витки", 0.1, 16)}
-                    {l.meshType >= 6 && (
+                    {[5,12].includes(l.meshType) && range("turns", "Витки", 0.1, 16)}
+                    {[6,7].includes(l.meshType) && (
                       <>
                         {vector("Точка A", "ax ay az")}
                         {vector("Точка B", "bx by bz")}
@@ -427,6 +427,22 @@ export default function Inspector({
                 {range("speedEnd", "Конец ×", 0, 5)}
               </Section>
             )}
+            {l.kind===10&&<Section name="Фазы материала" icon={Diamond}>
+              {pick('ease','Переход',['Авто','Линейный','Ease In','Ease Out','Ease In Out'])}
+              {(['energyCurve','alphaCurve'] as const).map(key=>{
+                const values=l[key],ease=l.ease||(l.meshType>=9?4:1);
+                return <div className="keyframes" key={key}><div>{key==='energyCurve'?'Интенсивность':'Прозрачность'} ×</div>
+                  <svg viewBox="-4 -4 208 58" preserveAspectRatio="none" className="curve" onPointerDown={e=>e.currentTarget.setPointerCapture(e.pointerId)} onPointerMove={e=>{
+                    if(!e.currentTarget.hasPointerCapture(e.pointerId))return;
+                    const r=e.currentTarget.getBoundingClientRect(),x=Math.round(((e.clientX-r.x)/r.width*208-4)/50),v=Math.max(0,Math.min(2,(54-(e.clientY-r.y)/r.height*58)/25));
+                    patch({[key]:values.map((n,k)=>k===x?+v.toFixed(2):n)})}}>
+                    <polyline fill="none" stroke="currentColor" strokeWidth="1.6" points={Array.from({length:81},(_,i)=>`${2.5*i},${50-25*sampleKeys(values,i/80,ease)}`).join(' ')}/>
+                    {values.map((v,i)=><circle key={i} r={3} fill="currentColor" cx={50*i} cy={50-v*25}/>)}
+                  </svg>
+                  <div>{values.map((v,i)=><label key={i}>{25*i}%<Num n={v} min={0} max={2} on={x=>patch({[key]:values.map((y,j)=>j===i?x:y)})}/></label>)}</div>
+                </div>
+              })}
+            </Section>}
             <Section name="Кривая размера" icon={Diamond}>
               {l.kind === 10 && flag("animateSize", "Включить кривую")}
               {flag("speedSize", "Размер по скорости")}

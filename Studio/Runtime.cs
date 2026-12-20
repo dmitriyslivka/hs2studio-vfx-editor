@@ -26,6 +26,9 @@ public class Layer
     public float speedStart=1, speedMid=1, speedEnd=1;
     public float midAt=.5f, fadeIn, fadeOut, warp;
     public bool animateSize;
+    public int ease;
+    public float[] energyCurve={1,1,1,1,1};
+    public float[] alphaCurve={1,1,1,1,1};
     public float[] curve = { .2f, 1, 1, .7f, 0 };
 }
 [Serializable]
@@ -73,10 +76,17 @@ public class Project
                 l.parent = l.trigger = l.meshType = 0;
             }
             if (l.segments < 8 || l.segments > 192 || l.parent < 0 || l.parent > index++ || l.trigger < 0 ||
-                l.trigger > 2 || l.meshType < 0 || l.meshType > 8 || l.max < 0 || l.max > 5000 || l.burst < 0 ||
+                l.trigger > 2 || l.meshType < 0 || l.meshType > 12 || l.max < 0 || l.max > 5000 || l.burst < 0 ||
                 l.rate < 0 || l.rate > 1000 || l.opacity < 0 || l.opacity > 1 || l.sim < 0 || l.blend < 0 ||
                 l.blend > 1 || l.radius == 0 && (l.kind >= 10 || l.shape == 6))
                 throw new FormatException("Geometry, parent or particle limits: " + l.name);
+            if(l.ease<0||l.ease>4)throw new FormatException("Ease");
+            if(l.energyCurve==null||l.energyCurve.Length==0)l.energyCurve=new float[]{1,1,1,1,1};
+            if(l.alphaCurve==null||l.alphaCurve.Length==0)l.alphaCurve=new float[]{1,1,1,1,1};
+            foreach(var keys in new[]{l.energyCurve,l.alphaCurve}){
+                if(keys.Length!=5)throw new FormatException("Key count");
+                foreach(float value in keys)if(!(value>=0 && value<=2))throw new FormatException("Key range");
+            }
             foreach (var v in l.curve)
                 if (!(v >= 0 && v <= 5))
                     throw new FormatException("Curve");
@@ -166,6 +176,8 @@ public static class ResourcesVfx
         Material m;
         if (materials.TryGetValue(key, out m))
             return m;
+        if(custom==null || !custom.isSupported)
+            Debug.LogWarning("Aether: aetherfx absent or unsupported. UV, Fresnel, funnel distortion, two-sided surfaces and edge masks may differ. Build the bundle for your Studio Unity patch.");
         var shader = custom != null && custom.isSupported
                          ? custom
                          : Shader.Find(alpha ? "Legacy Shaders/Particles/Alpha Blended"

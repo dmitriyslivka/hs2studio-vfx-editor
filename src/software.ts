@@ -130,6 +130,11 @@ export function software(canvas: HTMLCanvasElement) {
         const g = o.geometry,
           p = g.attributes.position;
         if (!p) return;
+        if(g.userData.sheet){
+          if(!mat.map?.image?.width)return;
+          const [w,h]=g.userData.sheet,[a,b]=project(w,0,0),[e,f]=project(0,-h,0);
+          ctx.save();ctx.transform(a-x,b-y,e-x,f-y,x,y);ctx.drawImage(mat.map.image,-1,-1,2,2);ctx.restore();return;
+        }
         if (g.userData.polar && mat.map?.image?.width) {
           const outer = p.getZ(0);
           if (!outer) return;

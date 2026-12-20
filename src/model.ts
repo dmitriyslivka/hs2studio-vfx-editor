@@ -159,6 +159,7 @@ export function layer(
     fadeOut: 0,
     warp: 0,
     animateSize: false,
+    ease:0,energyCurve:[1,1,1,1,1],alphaCurve:[1,1,1,1,1],
     ...extra,
   };
 }
@@ -379,6 +380,12 @@ export function parse(raw: string): Project {
     l.fadeIn ??= 0;
     l.fadeOut ??= 0;
     l.warp ??= 0;
+    l.ease ??= 0;
+    if(!Number.isInteger(l.ease)||l.ease<0||l.ease>4)throw Error('Интерполяция');
+    for(const key of ['energyCurve','alphaCurve'] as const){
+      l[key]??=[1,1,1,1,1];const keys=l[key];
+      if(!Array.isArray(keys)||keys.length!==5||keys.some((x:number)=>!Number.isFinite(x)||x<0||x>2))throw Error('Ключи: '+key);
+    }
     if (
       (l.middle && !/^#[a-f0-9]{6}$/i.test(l.middle)) ||
       l.midAt <= 0 ||
@@ -410,7 +417,7 @@ export function parse(raw: string): Project {
       l.segments < 8 ||
       l.segments > 192 ||
       l.meshType < 0 ||
-      l.meshType > 8 ||
+      l.meshType > 12 ||
       l.trigger < 0 ||
       l.trigger > 2 ||
       l.parent < 0 ||
@@ -459,7 +466,7 @@ export const meshes = [
   "Спираль",
   "Лента",
   "Трубка",
-  "OBJ",
+  "OBJ", "Воронка", "Завеса", "Кристалл", "Поток",
 ];
 export function project(name: string, layers: Layer[] = []): Project {
   return { version: 2, name, layers, quality: 2, author: "" };
@@ -605,4 +612,10 @@ export function travel(l: Layer, t: number) {
     (a * (l.speedStart + a * (l.speedMid - l.speedStart)) +
       b * (l.speedMid + b * (l.speedEnd - l.speedMid)))
   );
+}
+
+export function sampleKeys(keys:number[],u:number,ease:number){
+ const x=Math.min(4,Math.max(0,u*4)),j=Math.min(3,Math.floor(x)),t=x-j;
+ const w=ease===2?t*t:ease===3?t*(2-t):ease===4?t*t*(3-2*t):t;
+ return keys[j]+(keys[j+1]-keys[j])*w;
 }
