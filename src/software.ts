@@ -5,6 +5,45 @@ export function software(canvas: HTMLCanvasElement) {
     m = new T.Matrix4(),
     tmp = new T.Matrix4(),
     c = new T.Color();
+  const polarCache = new WeakMap<HTMLElement, Map<string, HTMLCanvasElement>>();
+  function polar(img: HTMLImageElement, ratio: number, color: string) {
+    let cache = polarCache.get(img);
+    if (!cache) {
+      cache = new Map();
+      polarCache.set(img, cache);
+    }
+    const key = ratio.toFixed(3) + color.slice(0, 4);
+    if (cache.has(key)) return cache.get(key)!;
+    const tmp = document.createElement("canvas"),
+      out = document.createElement("canvas");
+    const n = 768;
+    out.width = out.height = n;
+    tmp.width = img.width;
+    tmp.height = img.height;
+    const input = tmp.getContext("2d")!,
+      dest = out.getContext("2d")!;
+    input.drawImage(img, 0, 0);
+    const bytes = input.getImageData(0, 0, tmp.width, tmp.height).data;
+    const pixels = dest.createImageData(n, n),
+      rgb = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16) / 255);
+    for (let i = 0; i < n * n; i++) {
+      const x = (((i % n) + 0.5) * 2) / n - 1,
+        z = ((Math.floor(i / n) + 0.5) * 2) / n - 1;
+      const v = (Math.sqrt(x * x + z * z) - ratio) / (1 - ratio);
+      if (v < 0 || v >= 1) continue;
+      const u = (Math.atan2(x, z) / (Math.PI * 2) + 1) % 1;
+      const offset =
+        (Math.floor(u * img.width) + img.width * Math.floor(v * img.height)) *
+        4;
+      for (let k = 0; k < 3; k++)
+        pixels.data[i * 4 + k] = bytes[offset + k] * rgb[k];
+      pixels.data[i * 4 + 3] = bytes[offset + 3];
+    }
+    dest.putImageData(pixels, 0, 0);
+    if (cache.size >= 4) cache.clear();
+    cache.set(key, out);
+    return out;
+  }
   let scale = 1;
   const project = (x: number, y: number, z: number) => {
     v.set(x, y, z).applyMatrix4(m);
@@ -35,6 +74,12 @@ export function software(canvas: HTMLCanvasElement) {
     dispose() {},
     render(scene: T.Scene, camera: T.PerspectiveCamera) {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (scene.background instanceof T.Color) {
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = "source-over";
+        ctx.fillStyle = scene.background.getStyle();
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
       scene.updateMatrixWorld();
       camera.updateMatrixWorld();
       const pv = new T.Matrix4().multiplyMatrices(
@@ -85,6 +130,18 @@ export function software(canvas: HTMLCanvasElement) {
         const g = o.geometry,
           p = g.attributes.position;
         if (!p) return;
+        if (g.userData.polar && mat.map?.image?.width) {
+          const outer = p.getZ(0);
+          if (!outer) return;
+          const tex = polar(mat.map.image, p.getZ(20) / outer, color);
+          const [a, b] = project(outer, 0, 0),
+            [e, f] = project(0, 0, outer);
+          ctx.save();
+          ctx.transform(a - x, b - y, e - x, f - y, x, y);
+          ctx.drawImage(tex, -1, -1, 2, 2);
+          ctx.restore();
+          return;
+        }
         if (o instanceof T.Points) {
           for (let j = 0; j < g.drawRange.count; j++) {
             const [a, b, z] = project(p.getX(j), p.getY(j), p.getZ(j));

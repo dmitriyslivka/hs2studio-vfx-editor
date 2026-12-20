@@ -1,3 +1,4 @@
+import { travel } from "./model";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
@@ -7,6 +8,9 @@ import { software } from "./software";
 export type Tool = "select" | "translate" | "rotate" | "scale" | "pan";
 export const images = new Map<string, string>([
   ["plasma.jpg", "./plasma.jpg"],
+  ["vortex.jpg", "./vortex.jpg"],
+  ["glyph.png", "./glyph.png"],
+  ["silk.jpg", "./silk.jpg"],
   ["core.jpg", "./core.jpg"],
 ]);
 const rad = Math.PI / 180,
@@ -70,6 +74,31 @@ export function createScene(
       : software(canvas);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   camera.position.set(0, 1.78, 7.2);
+  scene.background = new T.Color("#090913");
+  const figure = new T.Group();
+  scene.add(figure);
+  figure.visible = false;
+  const mannequin = new T.MeshBasicMaterial({
+    color: 0x8a91ab,
+    transparent: true,
+    opacity: 0.48,
+  });
+  for (const [x, y, w, h, a] of [
+    [0, 0.8, 0.19, 0.235, 0],
+    [0, 0.17, 0.31, 0.48, 0],
+    [-0.4, 0.16, 0.082, 0.47, -0.21],
+    [0.4, 0.16, 0.082, 0.47, 0.21],
+    [-0.15, -0.68, 0.125, 0.54, -0.05],
+    [0.15, -0.68, 0.125, 0.54, 0.05],
+  ]) {
+    const part = new T.Mesh(new T.SphereGeometry(1, 20, 14), mannequin);
+    part.position.set(x, y, 0);
+    part.rotation.z = a;
+    part.scale.set(w, h, w * 0.79);
+    figure.add(part);
+  }
+  figure.scale.setScalar(0.8);
+  figure.position.y = -0.64;
   const controls = new OrbitControls(camera, canvas);
   controls.minDistance = 0.24;
   controls.maxDistance = 62;
@@ -107,7 +136,7 @@ export function createScene(
       const x = i * 0.625,
         z = j * 0.625;
       vertices.push(x, 0, z, x, 0, z + 0.625, z, 0, x, z + 0.625, 0, x);
-      const c = new T.Color(i === 0 ? 0x345060 : 0x2f3c4c);
+      const c = new T.Color(i === 0 ? 0x535177 : 0x45445c);
       for (let k = 0; k < 4; k++) colors.push(...c.toArray());
     }
   floor.geometry.setAttribute(
@@ -118,10 +147,10 @@ export function createScene(
   floor.rotation.y = 0.49;
   floor.position.y = -1.62;
   floor.material.transparent = true;
-  floor.material.opacity = 0.67;
+  floor.material.opacity = 0.55;
   floor.material.depthWrite = false;
   scene.add(floor);
-  scene.fog = new T.FogExp2(0x0d131c, 0.076);
+  scene.fog = new T.FogExp2(0x090913, 0.105);
   let dirty = true,
     previous = -1;
   function invalidate() {
@@ -167,20 +196,38 @@ export function createScene(
     ticks = [];
     groups = [];
   }
-  function build(p: Project) {
+  function build(p: Project, solo = -1) {
     invalidate();
     clean();
-    let budget = [2000, 6000, 12000][p.quality];
+    let budget = [2000, 6000, 12000, 24000][p.quality];
+    let lights = 0;
     p.layers.forEach((l, id) => {
       const node = new T.Group(),
         body = new T.Group();
       node.add(body);
+      body.visible = solo < 0 || solo === id;
       groups.push(node);
       (l.parent ? groups[l.parent - 1] : root).add(node);
       node.position.set(l.x, l.y, l.z);
       node.rotation.set(l.rx * rad, l.ry * rad, l.rz * rad, "YXZ");
       node.scale.set(l.sx, l.sy, l.sz);
       node.userData.id = id;
+      if (l.kind === 4 && ++lights > 3) return;
+      const mid = l.middle ? new T.Color(l.middle) : null;
+      function tint(c: T.Color, u: number) {
+        return !mid
+          ? c.copy(start).lerp(end, u)
+          : u < l.midAt
+            ? c.copy(start).lerp(mid, u / l.midAt)
+            : c.copy(mid).lerp(end, (u - l.midAt) / (1 - l.midAt));
+      }
+      function fade(u: number) {
+        return Math.min(
+          1,
+          l.fadeIn ? u / l.fadeIn : 1,
+          l.fadeOut ? (1 - u) / l.fadeOut : 1,
+        );
+      }
       const start = new T.Color(l.color),
         end = new T.Color(l.end),
         blend = l.blend ? T.NormalBlending : add,
@@ -216,17 +263,27 @@ export function createScene(
           t >= 0 &&
           (l.loop ||
             t < l.duration + ([0, 6, 7, 8, 11].includes(l.kind) ? l.life : 0));
-        if (!node.visible) return;
+        if (!node.visible || !body.visible) return;
         const u = (t % l.duration) / l.duration;
         for (const fn of work)
-          fn(t, u, l.opacity * l.glow * (1 + l.pulse * Math.sin(t * 5)));
+          fn(
+            t,
+            u,
+            ([10, 4, 1, 2, 3, 5, 9].includes(l.kind) ? fade(u) : 1) *
+              l.opacity *
+              l.glow *
+              (1 + l.pulse * Math.sin(t * 5)),
+          );
       });
       if (l.kind === 10) {
         const material = new T.MeshBasicMaterial({
           ...params,
           map,
           color: start,
-          side: map && l.meshType === 0 ? T.FrontSide : T.DoubleSide,
+          side:
+            l.frontOnly || (map && l.meshType === 0)
+              ? T.FrontSide
+              : T.DoubleSide,
         });
         material.forceSinglePass = true;
         const o = new T.Mesh(geometry(l), material);
@@ -243,23 +300,31 @@ export function createScene(
               )
               .replace(
                 "#include <opaque_fragment>",
-                `outgoingLight*=1.+${l.fresnel.toFixed(5)}*pow(1.-abs(normalize(vNormal).z),3.);\n#include <opaque_fragment>`,
+                `if(${l.edgeSoft.toFixed(5)}>0.)diffuseColor.a*=smoothstep(0.,${Math.max(0.0001, l.edgeSoft).toFixed(5)},min(edgeV,1.-edgeV));outgoingLight*=1.+${l.fresnel.toFixed(5)}*pow(1.-abs(normalize(vNormal).z),3.);\n#include <opaque_fragment>`,
               );
           s.vertexShader =
-            "varying vec3 edgeNormal;\n" +
+            "uniform float clock;\n" +
+            "varying vec3 edgeNormal;varying float edgeV;\n" +
             s.vertexShader.replace(
               "#include <begin_vertex>",
-              "#include <begin_vertex>\nedgeNormal=normalMatrix*normal;",
+              `#include <begin_vertex>\nedgeV=uv.y;edgeNormal=normalMatrix*normal;transformed*=1.+${l.ripple.toFixed(5)}*sin(dot(position,vec3(3.,5.,2.))+clock*2.);`,
             );
           s.fragmentShader =
-            "varying vec3 edgeNormal;\n" +
+            "varying vec3 edgeNormal;varying float edgeV;\n" +
             s.fragmentShader.replace(
               "normalize(vNormal).z",
               "normalize(edgeNormal).z",
             );
         };
         material.customProgramCacheKey = () =>
-          [l.shaderNoise, l.scrollX, l.scrollY, l.fresnel].join(":");
+          [
+            l.shaderNoise,
+            l.scrollX,
+            l.scrollY,
+            l.edgeSoft,
+            l.ripple,
+            l.fresnel,
+          ].join(":");
         if (l.meshType === 0 && l.blend === 0) {
           const h = halo(6 * l.radius, start, 0.21);
           work.push((_, __, a) => (h.material.opacity = 0.21 * a));
@@ -303,8 +368,9 @@ export function createScene(
           shared.value = t;
           body.rotation.set(0, l.orbit * t, (l.rotation + t * l.spin) * rad);
           body.scale.setScalar(l.size * (l.animateSize ? curve(l, u) : 1));
-          material.color.copy(start).lerp(end, u);
-          if (map) material.color.lerp(new T.Color(0xffffff), 0.44);
+          tint(material.color, u);
+          if (map && l.meshType === 0)
+            material.color.lerp(new T.Color(0xffffff), 0.44);
           material.opacity = a;
         });
       } else if (l.kind === 4) {
@@ -312,8 +378,8 @@ export function createScene(
         body.add(light);
         const h = halo(6 * l.size, start, 0.14);
         work.push((t, _, a) => {
-          light.intensity = a;
-          h.material.opacity = 0.14 * a * (1 + 0.2 * Math.sin(6 * t));
+          light.intensity = Math.min(a, 8);
+          h.material.opacity = 0.14 * a * (1 + 0.2 * Math.sin(5 * t));
         });
       } else if ([1, 2, 3, 5, 9].includes(l.kind)) {
         const h = halo(
@@ -330,7 +396,7 @@ export function createScene(
         work.push((t, u, a) => {
           h.material.rotation = (l.rotation + t * l.spin) * rad + t * l.orbit;
           h.material.opacity = a;
-          h.material.color.copy(start).lerp(end, u);
+          tint(h.material.color, u);
           h.scale.setScalar(2.4 * l.size * (l.loop ? 1 : curve(l, u)));
         });
       } else {
@@ -452,19 +518,17 @@ export function createScene(
             const u = age / l.life,
               w = curve(l, u);
             v.copy(p)
-              .addScaledVector(d, age)
+              .addScaledVector(d, travel(l, age))
               .applyAxisAngle(axis, l.orbit * age);
             v.y += (l.force - 9.81 * l.gravity) * age * age * 0.5;
             v.x += l.noise * Math.sin(k * 100 + age * 6) * age * 0.1;
             if (l.pull) v.lerp(target, Math.min(1, l.pull * age * age * 0.2));
-            c.copy(start)
-              .lerp(end, u)
-              .multiplyScalar(w * (0.45 + k * k * 4.5));
+            tint(c, u).multiplyScalar(fade(u) * w * (0.45 + k * k * 4.5));
             if (trail) {
               const dt = Math.min(age, l.kind === 8 ? 0.85 : 0.28);
               prior
                 .copy(p)
-                .addScaledVector(d, age - dt)
+                .addScaledVector(d, travel(l, age - dt))
                 .applyAxisAngle(axis, l.orbit * (age - dt));
               prior.y += (l.force - 9.81 * l.gravity) * (age - dt) ** 2 * 0.5;
               const j = visible * 2;
@@ -549,6 +613,12 @@ export function createScene(
   });
   resize.observe(canvas);
   return {
+    backdrop(mode: number, person: boolean) {
+      scene.background =
+        mode === 2 ? null : new T.Color(mode ? "#b5bac8" : "#090913");
+      figure.visible = person;
+      invalidate();
+    },
     build,
     webgl: !!context,
     view(direction: string) {
@@ -583,6 +653,8 @@ export function createScene(
     dispose() {
       resize.disconnect();
       clean();
+      figure.children.forEach((m) => (m as T.Mesh).geometry.dispose());
+      mannequin.dispose();
       floor.geometry.dispose();
       floor.material.dispose();
       glow.dispose();

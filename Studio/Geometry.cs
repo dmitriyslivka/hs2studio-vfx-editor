@@ -80,17 +80,19 @@ public sealed class MeshBank : MonoBehaviour
             float a = u * l.turns * 2 * Mathf.PI;
             return new Vector3(Mathf.Cos(a) * l.radius, (u - .5f) * l.height, Mathf.Sin(a) * l.radius);
         }
-        return Vector3.down * l.height * .5f * v * v * v + 3 * u * v * v * new Vector3(l.ax, l.ay, l.az) +
+        float angle=71*u+l.seed;
+        var jagged=l.meshType==7 ? new Vector3(Mathf.Sin(angle*3)+Mathf.Sin(angle*.7f),0,Mathf.Sin(angle*1.3f))*l.warp*Mathf.Sin(u*Mathf.PI) : Vector3.zero;
+        return jagged + Vector3.down * l.height * .5f * v * v * v + 3 * u * v * v * new Vector3(l.ax, l.ay, l.az) +
                3 * u *u *v *new Vector3(l.bx, l.by, l.bz) + Vector3.up *l.height * .5f * u *u *u;
     }
     public Mesh Get(Layer l)
     {
         var key = string.Join("|", new object[] { l.meshType, l.segments, l.radius, l.height, l.width, l.turns,
-                                                  l.ax, l.ay, l.az, l.bx, l.by, l.bz, l.meshFile, l.image });
+                                                  l.ax, l.ay, l.az, l.bx, l.by, l.bz, l.meshFile, l.image,l.warp,l.seed });
         Mesh m;
         if (meshes.TryGetValue(key, out m))
             return m;
-        int n = l.segments, k = l.meshType, h = k == 0 ? n / 2 : k == 2 || k == 6 ? 1 : k == 3 || k == 4 ? 3 : 8;
+        int n = l.segments, k = l.meshType, h = k == 0 ? n / 2 : k==2 ? 20 : k == 6 ? 1 : k == 3 || k == 4 ? 3 : 8;
         var p = new List<Vector3>();
         var uv = new List<Vector2>();
         var tri = new List<int>();
@@ -108,7 +110,7 @@ public sealed class MeshBank : MonoBehaviour
                     else if (k == 1)
                         q = d * (r + w * Mathf.Cos(b)) + Vector3.up * w * Mathf.Sin(b);
                     else if (k == 2)
-                        q = d * (r + (1 - 2 * v) * w);
+                        q = d * (r + (1 - 2 * v) * w)+Vector3.up*l.warp*Mathf.Sin(3*a+5*v)*Mathf.Sin(v*Mathf.PI);
                     else if (k <= 4)
                         q = d * ((j == 1 || j == 2 && k == 3) ? r : 0) +
                             Vector3.up * ((j < 2 ? -.5f : .5f) * l.height);
@@ -155,7 +157,8 @@ public sealed class Surface : MonoBehaviour
     public Renderer view;
     public float clock;
     public bool paused, stopped;
-    public Color start, end;
+    public Color start, end, mid;
+    bool hasMid;
     public bool solid;
     MaterialPropertyBlock block;
     public void Setup(MeshBank bank)
@@ -165,8 +168,10 @@ public sealed class Surface : MonoBehaviour
         if (!string.IsNullOrEmpty(l.image))
             block.SetTexture("_MainTex", bank.Image(l.image));
         block.SetVector("_Scroll", new Vector4(l.scrollX, l.scrollY, 0, 0));
+        if(solid){block.SetFloat("_Ripple",l.ripple);block.SetFloat("_Soft",l.edgeSoft);}
         block.SetFloat("_Fresnel", l.fresnel);
         block.SetFloat("_Noise", l.shaderNoise);
+        hasMid=ColorUtility.TryParseHtmlString(l.middle ?? "",out mid);
         ColorUtility.TryParseHtmlString(l.color, out start);
         ColorUtility.TryParseHtmlString(l.end, out end);
         Tick();
@@ -185,10 +190,10 @@ public sealed class Surface : MonoBehaviour
         {
             view.enabled = !stopped && t >= 0 && (l.loop || t < l.duration);
             float u = Mathf.Repeat(Mathf.Max(0, t) / l.duration, 1);
-            Color c = Color.Lerp(start, end, u);
+            Color c = !hasMid ? Color.Lerp(start,end,u) : u<l.midAt ? Color.Lerp(start,mid,u/l.midAt) : Color.Lerp(mid,end,(u-l.midAt)/(1-l.midAt));
             float bright = l.glow * (1 + l.pulse * Mathf.Sin(t * 5));
             c *= bright;
-            c.a = l.opacity;
+            c.a = l.opacity*Mathf.Min(1,Mathf.Min(l.fadeIn>0?u/l.fadeIn:1,l.fadeOut>0?(1-u)/l.fadeOut:1));
             block.SetColor("_TintColor", c);
             block.SetColor("_Color", c);
             view.transform.localRotation = Quaternion.Euler(0, l.orbit * t * 57.29578f, l.rotation + t * l.spin);
@@ -198,7 +203,7 @@ public sealed class Surface : MonoBehaviour
         }
         else
             block.SetFloat("_Pulse", l.pulse);
-        block.SetFloat("_Clock", clock);
+        block.SetFloat("_Clock", Mathf.Max(0,t));
         view.SetPropertyBlock(block);
     }
 }

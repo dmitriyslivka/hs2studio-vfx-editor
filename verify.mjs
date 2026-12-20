@@ -16,10 +16,11 @@ const result = await build({
   write: false,
   format: "esm",
 });
-const { geometry, example, layer, parse, readObj, preset } = await import(
-  "data:text/javascript;base64," +
-    Buffer.from(result.outputFiles[0].contents).toString("base64")
-);
+const { travel, geometry, example, layer, parse, readObj, preset } =
+  await import(
+    "data:text/javascript;base64," +
+      Buffer.from(result.outputFiles[0].contents).toString("base64")
+  );
 for (let i = 0; i < 26; i++) {
   const original = JSON.parse(
     read(
@@ -49,6 +50,11 @@ for (const d of [
   { kind: -1 },
   { meshType: 9 },
   { rate: 1001 },
+  { middle: "#zzzzzz" },
+  { midAt: 1 },
+  { fadeIn: 0.8, fadeOut: 0.5 },
+  { speedEnd: -1 },
+  { speedMid: 5.01 },
   { max: 8000 },
   { duration: 0 },
   { color: "???" },
@@ -95,6 +101,26 @@ assert.deepEqual(
   fields,
   Object.fromEntries(Object.entries(layer()).map(([k, v]) => [k, typeof v])),
 );
+const ramp = { ...layer(), life: 2, speedStart: 0, speedMid: 1, speedEnd: 2 };
+assert.equal(travel(ramp, 0), 0);
+assert.equal(travel(ramp, 1), 0.5);
+assert.equal(travel(ramp, 2), 2);
+const old = JSON.parse(read("Studio/Projects/Volume01.json", "utf8"));
+const migrated = parse(JSON.stringify(old));
+assert.equal(migrated.layers[0].speedEnd, 1);
+assert.equal(migrated.layers[0].midAt, 0.5);
+assert.equal(parse(JSON.stringify({ ...old, quality: 3 })).quality, 3);
+assert.throws(() => parse(JSON.stringify({ ...old, quality: 4 })));
+for (const meshType of [2, 7]) {
+  const desc = { ...layer(), meshType, warp: 0.35, seed: 723 };
+  const g = geometry(desc),
+    h = geometry(desc);
+  assert.deepEqual(g.attributes.position.array, h.attributes.position.array);
+  assert(g.attributes.position.array.every(Number.isFinite));
+  g.dispose();
+  h.dispose();
+}
+execFileSync(process.execPath, ["library.mjs"], { stdio: "inherit" });
 console.log(
   "OK: TypeScript; 26 v1 migrations; 5 v2 round trips; validation; geometry + OBJ; TS/C# Layer names and primitive types.",
 );

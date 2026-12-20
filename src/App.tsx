@@ -1,3 +1,14 @@
+import { LibraryBrowser } from "./Library";
+import { pack, unpack, estimate } from "./bundle";
+import {
+  PersonStanding,
+  Contrast,
+  StepBack,
+  StepForward,
+  Waves,
+  Eclipse,
+} from "lucide-react";
+import { collection } from "./collection";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Activity,
@@ -63,12 +74,9 @@ import { Vector3 } from "three";
 import { createScene, type Tool } from "./scene";
 import Inspector from "./Inspector";
 import {
-  example,
   layer,
   lengthOf,
-  names,
   parse,
-  preset,
   project,
   types,
   type Layer,
@@ -81,16 +89,20 @@ function boot() {
   try {
     return parse(localStorage.getItem(draft) ?? "");
   } catch {
-    return example();
+    return collection[0];
   }
 }
 function icon(l: Layer) {
   return l.kind === 10
-    ? l.meshType === 1
-      ? Orbit
-      : l.meshType === 0
-        ? CircleDashed
-        : Box
+    ? l.meshType === 2
+      ? l.image === "silk.jpg"
+        ? Eclipse
+        : Waves
+      : l.meshType === 1
+        ? Orbit
+        : l.meshType === 0
+          ? CircleDashed
+          : Box
     : l.kind === 4
       ? Lightbulb
       : l.kind === 11
@@ -142,6 +154,10 @@ const views = ["Перспектива", "Спереди", "Сверху", "Сб
 const cards = ["Портал", "Огненный вихрь", "Кристаллы", "Печать"];
 export default function App() {
   const [p, setP] = useState(boot),
+    [bg, background] = useState(0),
+    [figure, mannequin] = useState(false),
+    [solo, isolate] = useState(false),
+    [group, store] = useState<Layer[]>([]),
     [idx, setI] = useState(0),
     [menu, setM] = useState(""),
     [tool, setTool] = useState<Tool>("select"),
@@ -169,6 +185,7 @@ export default function App() {
     input = useRef<HTMLInputElement>(null),
     last = useRef({ key: "", time: 0 }),
     name = useRef<HTMLInputElement>(null);
+  const cost = estimate(p);
   const l = p.layers[idx],
     duration = lengthOf(p),
     dialog = ["library", "saved", "new", "settings", "rename", "add"].includes(
@@ -252,7 +269,40 @@ export default function App() {
   function duplicate() {
     if (l) append({ ...l, name: l.name + " · копия", locked: false });
   }
+  function copyGroup() {
+    const map = new Map<number, number>(),
+      layers: Layer[] = [];
+    p.layers.forEach((v, i) => {
+      if (i === idx || map.has(v.parent)) {
+        map.set(i + 1, layers.length + 1);
+        layers.push({
+          ...v,
+          parent: map.get(v.parent) ?? 0,
+          trigger: i === idx ? 0 : v.trigger,
+        });
+      }
+    });
+    store(layers);
+    setM("");
+    notify("Скопировано слоёв: " + layers.length);
+  }
+  function pasteGroup() {
+    commit(
+      {
+        ...p,
+        layers: [
+          ...p.layers,
+          ...group.map((v) => ({
+            ...v,
+            parent: v.parent ? v.parent + p.layers.length : 0,
+          })),
+        ],
+      },
+      p.layers.length,
+    );
+  }
   function load(v: Project) {
+    isolate(false);
     commit(v, 0);
     play(false);
     setTime(Math.min(2.4, lengthOf(v) * 0.48));
@@ -358,17 +408,21 @@ export default function App() {
     };
   }, []);
   useEffect(() => {
+    scene.current?.backdrop(bg, figure);
+  }, [bg, figure]);
+  const isolated = solo ? idx : -1;
+  useEffect(() => {
     try {
-      scene.current?.build(p);
+      scene.current?.build(p, isolated);
       localStorage.setItem(draft, JSON.stringify(p));
     } catch (e) {
       notify(String(e));
     }
     setTime((v) => Math.min(v, lengthOf(p)));
-  }, [p]);
+  }, [p, isolated]);
   useEffect(() => {
     scene.current?.configure(l?.locked ? -1 : idx, tool, grid, local);
-  }, [idx, p, tool, grid, local, l]);
+  }, [idx, p, tool, grid, local, l, isolated]);
   useEffect(() => {
     function keypress(e: KeyboardEvent) {
       if (e.key === "Escape") {
@@ -394,6 +448,9 @@ export default function App() {
       } else if (e.code === "Space") {
         e.preventDefault();
         toggle();
+      } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        e.preventDefault();
+        seek(time + (e.key === "ArrowLeft" ? -1 : 1) / 30);
       } else if (e.key === "Delete") remove();
       else if (e.key === "Home") seek(0);
     }
@@ -413,7 +470,7 @@ export default function App() {
           style={{
             backgroundPosition: `${(i % 2) * 100}% ${Math.floor(i / 2) * 100}%`,
           }}
-          onClick={() => load(example(i + 1))}
+          onClick={() => load(collection[[0, 37, 27, 58][i]])}
         >
           <span>{v}</span>
         </button>
@@ -423,6 +480,12 @@ export default function App() {
   const layerActions = (
     <div className="popup">
       {act("Дублировать", Copy, duplicate)}
+      {act(solo ? "Показать все слои" : "Изолировать слой", Eye, () => {
+        isolate(!solo);
+        setM("");
+      })}
+      {act("Копировать группу", Layers3, copyGroup)}
+      {group.length > 0 && act("Вставить группу", Clipboard, pasteGroup)}
       {act("Копировать параметры", Clipboard, () => {
         copy(l);
         setM("");
@@ -445,10 +508,22 @@ export default function App() {
         <div className="transportCenter">
           <Button icon={SkipBack} title="В начало" action={() => seek(0)} />
           <Button
+            cls="step"
+            title="Кадр назад"
+            icon={StepBack}
+            action={() => seek(time - 1 / 30)}
+          />
+          <Button
             icon={playing ? Pause : Play}
             cls="play"
             title={playing ? "Пауза" : "Пуск"}
             action={toggle}
+          />
+          <Button
+            cls="step"
+            title="Кадр вперёд"
+            icon={StepForward}
+            action={() => seek(time + 1 / 30)}
           />
           <Button icon={Square} title="Стоп" action={() => seek(0)} />
           <Button
@@ -548,6 +623,12 @@ export default function App() {
                   }}
                 >
                   <b />
+                  {v.animateSize &&
+                    v.curve
+                      .slice(1, -1)
+                      .map((value, j) => (
+                        <b key={j} title={"Размер: " + value} />
+                      ))}
                   <b />
                 </div>
               </div>
@@ -576,11 +657,14 @@ export default function App() {
       <header>
         <div className="brand">
           <svg viewBox="0 0 36 34">
-            <path
-              fill="#57edd1"
-              d="M18 1 1 32h7L18 13l6 11h-9l-3 6h15l1 2h7z"
-            />
-            <path fill="#1a9a98" d="M15 24h9l3 6H12z" />
+            <defs>
+              <linearGradient id="brand" x2="1" y2="1">
+                <stop stopColor="#dac3ff" />
+                <stop offset="1" stopColor="#7947ff" />
+              </linearGradient>
+            </defs>
+            <path fill="url(#brand)" d="M18 0 36 32H28L18 13 8 32H0Z" />
+            <path fill="#c6a7ff" d="M18 19 24 30 18 27 12 30Z" />
           </svg>
           Aether <strong>VFX</strong>
         </div>
@@ -592,9 +676,13 @@ export default function App() {
           </button>
           {menu === "project" && (
             <div className="popup">
+              {act("Создать копию", Copy, () =>
+                commit({ ...p, name: p.name + " — копия" }),
+              )}
+              {!!group.length && act("Вставить группу", Layers3, pasteGroup)}
               {act("Новый проект", FilePlus2, () => setM("new"))}
               {act("Мои проекты", FolderOpen, () => setM("saved"))}
-              {act("Импорт JSON", Upload, () => {
+              {act("Импорт JSON / ZIP", Upload, () => {
                 input.current?.click();
                 setM("");
               })}
@@ -607,18 +695,30 @@ export default function App() {
           ref={input}
           hidden
           type="file"
-          accept=".json"
+          accept=".json,.zip"
           onChange={async (e) => {
             const f = e.target.files?.[0];
             e.target.value = "";
             if (f)
               try {
-                load(parse(await f.text()));
+                load(
+                  /\.zip$/i.test(f.name)
+                    ? await unpack(f)
+                    : parse(await f.text()),
+                );
               } catch (e) {
                 notify(String(e));
               }
           }}
         />
+        <Button
+          title="Библиотека"
+          cls="libraryBtn"
+          icon={Library}
+          action={() => setM("library")}
+        >
+          <span>Библиотека</span>
+        </Button>
         <div className="separator" />
         <button className="title" onClick={() => setM("rename")}>
           {p.name}
@@ -655,6 +755,36 @@ export default function App() {
           </Button>
           {menu === "export" && (
             <div className="popup right">
+              <div className="warning">
+                Studio · {Math.min(cost.budget, cost.particles)} частиц ·{" "}
+                {cost.meshes} меш-сл. · {cost.lights} ист. света
+                <br />
+                {cost.particles > cost.budget || cost.lights > 3
+                  ? "⚠ Превышен бюджет: часть слоёв будет ограничена. "
+                  : ""}
+                Частицы, свет и события могут отличаться.{" "}
+                {p.layers.some(
+                  (l) =>
+                    l.ripple ||
+                    l.edgeSoft ||
+                    l.frontOnly ||
+                    l.shaderNoise ||
+                    l.fresnel ||
+                    l.scrollX ||
+                    l.scrollY,
+                )
+                  ? "Для UV, граней, деформации и Fresnel нужен aetherfx. "
+                  : ""}
+                {p.layers.some((l) => l.image || l.meshFile)
+                  ? "JSON не содержит ресурсы. Для переноса выберите ZIP."
+                  : ""}
+                {(solo || figure) &&
+                  " Вспомогательные режимы не входят в проект."}
+              </div>
+              {act("Пакет · ZIP", Download, () => {
+                setM("");
+                pack(p, canvas.current!).catch((e) => notify(String(e)));
+              })}
               {act("Studio · JSON", FileJson, () => exportFile())}
               {act("Снимок PNG", Camera, () => exportFile(true))}
               <a href="./Aether-source.zip" download>
@@ -681,7 +811,13 @@ export default function App() {
       <aside className="left">
         <div className="panelTitle">
           <Layers3 />
-          Слои<span className="badge">{p.layers.length}</span>
+          Слои
+          {solo && (
+            <button className="active" onClick={() => isolate(false)}>
+              Соло ×
+            </button>
+          )}
+          <span className="badge">{p.layers.length}</span>
           <div className="spacer" />
           <Button
             icon={Plus}
@@ -756,7 +892,7 @@ export default function App() {
           {gallery}
         </div>
       </aside>
-      <div className="viewport">
+      <div className={"viewport" + (bg === 2 ? " checker" : "")}>
         <canvas ref={canvas} />
         <div className="topLeft anchor">
           <button className="glass" onClick={() => popup("views")}>
@@ -773,6 +909,18 @@ export default function App() {
           )}
         </div>
         <div className="topRight glass">
+          <Button
+            icon={Contrast}
+            title={"Фон: " + ["тёмный", "светлый", "шахматный"][bg]}
+            active={!!bg}
+            action={() => background((bg + 1) % 3)}
+          />
+          <Button
+            icon={PersonStanding}
+            title="Манекен · 1,8 м"
+            active={figure}
+            action={() => mannequin(!figure)}
+          />
           <Button
             title="Сетка"
             active={grid}
@@ -892,7 +1040,7 @@ export default function App() {
         <div className="separator" />
         <Activity /> {stats.count.toLocaleString("ru")} частиц
         <div className="spacer" />
-        HS2 Studio NEO V2 <div className="separator" /> Aether VFX 2.0
+        HS2 Studio NEO V2 <div className="separator" /> Aether VFX 2.1
       </footer>
       {dialog && (
         <div
@@ -901,7 +1049,7 @@ export default function App() {
             if (e.target === e.currentTarget) setM("");
           }}
         >
-          <div className="modal">
+          <div className={menu === "library" ? "modal catalog" : "modal"}>
             <div className="panelTitle">
               {
                 (
@@ -941,24 +1089,7 @@ export default function App() {
                   })}
                 </div>
               )}
-              {menu === "library" && (
-                <>
-                  {gallery}
-                  <div className="choices">
-                    {act("Эфирное ядро", Orbit, () => load(example()))}
-                    {names.map((n, i) => (
-                      <Button
-                        key={i}
-                        icon={Sparkles}
-                        title={n}
-                        action={() => load(preset(i))}
-                      >
-                        {n}
-                      </Button>
-                    ))}
-                  </div>
-                </>
-              )}
+              {menu === "library" && <LibraryBrowser open={load} />}
               {menu === "saved" && (
                 <>
                   {!Object.keys(localStorage).some((k) =>
@@ -1018,10 +1149,11 @@ export default function App() {
                         <input name="author" defaultValue={p.author} />
                       </label>
                       <label>
-                        Лимит частиц
+                        Качество · лимит частиц
                         <select name="quality" defaultValue={p.quality}>
-                          {[2000, 6000, 12000].map((v, i) => (
+                          {[2000, 6000, 12000, 24000].map((v, i) => (
                             <option key={v} value={i}>
+                              {["Низкое", "Среднее", "Высокое", "Кадр"][i]} ·{" "}
                               {v}
                             </option>
                           ))}

@@ -20,6 +20,11 @@ public class Layer
                              turns = 3, ax = 1, ay = -.5f, az = 1, bx = -1, by = .5f, bz = -1, pull, tx, ty, tz,
                              pulse, scrollX, scrollY, fresnel, shaderNoise;
     public string meshFile = "", image = "";
+    public string middle="";
+    public bool frontOnly;
+    public float ripple,edgeSoft;
+    public float speedStart=1, speedMid=1, speedEnd=1;
+    public float midAt=.5f, fadeIn, fadeOut, warp;
     public bool animateSize;
     public float[] curve = { .2f, 1, 1, .7f, 0 };
 }
@@ -27,6 +32,8 @@ public class Layer
 public class Project
 {
     public int version = 2, quality = 2;
+    public string category, description;
+    public string[] tags;
     public string author = "";
     public string name = "Effect";
     public List<Layer> layers = new List<Layer>();
@@ -40,7 +47,7 @@ public class Project
         int index = 0;
         if (p.version == 1)
             p.quality = 2;
-        if (p.quality < 0 || p.quality > 2 || p.name == null)
+        if (p.quality < 0 || p.quality > 3 || p.name == null)
             throw new FormatException("Metadata");
         foreach (var l in p.layers)
         {
@@ -51,6 +58,11 @@ public class Project
                 !ColorUtility.TryParseHtmlString(l.color, out tmp) ||
                 !ColorUtility.TryParseHtmlString(l.end, out tmp))
                 throw new FormatException("Invalid layer");
+            if(!json.Contains("\"speedStart\"")) l.speedStart=l.speedMid=l.speedEnd=1;
+            if(l.ripple<0||l.ripple>1||l.edgeSoft<0||l.edgeSoft>.5f)throw new FormatException("Surface");
+            if(l.speedStart<0 || l.speedStart>5 || l.speedMid<0 || l.speedMid>5 || l.speedEnd<0 || l.speedEnd>5 || l.fadeIn+l.fadeOut>1.00001f) throw new FormatException("Curve");
+            if(string.IsNullOrEmpty(l.middle) && l.midAt==0) l.midAt=.5f;
+            if(l.midAt<=0 || l.midAt>=1 || l.fadeIn<0 || l.fadeIn>1 || l.fadeOut<0 || l.fadeOut>1 || (!string.IsNullOrEmpty(l.middle)&&!ColorUtility.TryParseHtmlString(l.middle,out tmp))) throw new FormatException("Gradient");
             if (p.version == 1)
             {
                 l.segments = 64;
@@ -148,9 +160,9 @@ public static class ResourcesVfx
         textures[id] = tex;
         return tex;
     }
-    public static Material Get(int texture, bool alpha)
+    public static Material Get(int texture, bool alpha, bool front=false)
     {
-        int key = texture + (alpha ? 10 : 0);
+        int key = texture + (front ? 20:0) + (alpha ? 10 : 0);
         Material m;
         if (materials.TryGetValue(key, out m))
             return m;
@@ -173,6 +185,7 @@ public static class ResourcesVfx
         m.mainTexture = Texture(texture);
         if (m.HasProperty("_Dst"))
             m.SetInt("_Dst", alpha ? 10 : 1);
+        if(m.HasProperty("_Cull"))m.SetInt("_Cull",front?2:0);
         materials[key] = m;
         return m;
     }
@@ -200,7 +213,9 @@ public sealed class TimedLight : MonoBehaviour
             time += Time.deltaTime * layer.sim;
         float t = time - layer.delay;
         source.enabled = t >= 0 && (layer.loop || t < layer.duration);
-        source.intensity = Mathf.Clamp(layer.opacity * layer.glow * (1 + layer.pulse * Mathf.Sin(t * 6)), 0, 8);
+        float u=Mathf.Repeat(Mathf.Max(t,0)/layer.duration,1);
+        float fade=Mathf.Min(1,Mathf.Min(layer.fadeIn>0?u/layer.fadeIn:1,layer.fadeOut>0?(1-u)/layer.fadeOut:1));
+        source.intensity = Mathf.Clamp(fade*layer.opacity * layer.glow * (1 + layer.pulse * Mathf.Sin(t * 5)), 0, 8);
     }
 }
 public static class Runtime
@@ -214,7 +229,7 @@ public static class Runtime
     {
         var root = new GameObject("Aether: " + p.name);
         root.transform.SetParent(parent, false);
-        int budget = p.quality == 0 ? 2000 : p.quality == 1 ? 6000 : 12000, lights = 0;
+        int budget = p.quality == 0 ? 2000 : p.quality == 1 ? 6000 : p.quality==2 ? 12000 : 24000, lights = 0;
         var bank = root.AddComponent<MeshBank>();
         var nodes = new List<GameObject> { root };
         var play = new List<ParticleSystem>();
@@ -242,7 +257,7 @@ public static class Runtime
                     body.transform.SetParent(go.transform, false);
                     body.AddComponent<MeshFilter>().sharedMesh = bank.Get(l);
                     var mr = body.AddComponent<MeshRenderer>();
-                    mr.sharedMaterial = ResourcesVfx.Get(1, l.blend == 1);
+                    mr.sharedMaterial = ResourcesVfx.Get(1, l.blend == 1, l.frontOnly);
                     var surface = body.AddComponent<Surface>();
                     surface.layer = l;
                     surface.view = mr;
@@ -326,12 +341,19 @@ public static class Runtime
                 else
                     sh.shapeType = Shapes[l.shape];
                 sh.radius = Mathf.Max(.001f, l.radius);
+                if(l.shape==4)sh.radiusThickness=0;
                 sh.angle = Mathf.Clamp(l.angle, 0, 90);
                 sh.scale = l.shape == 3 ? Vector3.one * l.radius : Vector3.one;
                 if (l.shape == 2)
                     sh.rotation = new Vector3(-90, 0, 0);
                 var v = ps.velocityOverLifetime;
-                v.enabled = l.orbit != 0 || l.vx != 0 || l.vy != 0 || l.vz != 0 || l.radial != 0;
+                bool ramp=l.speedStart!=1 || l.speedMid!=1 || l.speedEnd!=1;
+                v.enabled = ramp || l.orbit != 0 || l.vx != 0 || l.vy != 0 || l.vz != 0 || l.radial != 0;
+                if(ramp){
+                    float first=2*(l.speedMid-l.speedStart),second=2*(l.speedEnd-l.speedMid);
+                    v.speedModifier=new ParticleSystem.MinMaxCurve(1,new AnimationCurve(
+                        new Keyframe(0,l.speedStart,first,first),new Keyframe(.5f,l.speedMid,first,second),new Keyframe(1,l.speedEnd,second,second)));
+                }
                 v.orbitalZ = l.orbit;
                 v.x = l.vx;
                 v.y = l.vy;
@@ -355,7 +377,13 @@ public static class Runtime
                 col.enabled = true;
                 var grad = new Gradient();
                 float a = Mathf.Clamp01(l.opacity * l.glow);
-                grad.SetKeys(new[] { new GradientColorKey(start, 0), new GradientColorKey(end, 1) },
+                Color mid;
+                var keys = ColorUtility.TryParseHtmlString(l.middle ?? "", out mid) ? new[] {new GradientColorKey(start,0),new GradientColorKey(mid,l.midAt),new GradientColorKey(end,1)} : new[] {new GradientColorKey(start,0),new GradientColorKey(end,1)};
+                var alphaKeys=new List<GradientAlphaKey>{new GradientAlphaKey(l.fadeIn>0?0:a,0)};
+                if(l.fadeIn>0 && l.fadeIn<1)alphaKeys.Add(new GradientAlphaKey(a,l.fadeIn));
+                if(l.fadeOut>0 && 1-l.fadeOut>l.fadeIn)alphaKeys.Add(new GradientAlphaKey(a,1-l.fadeOut));
+                alphaKeys.Add(new GradientAlphaKey(l.fadeOut>0?0:a,1));
+                grad.SetKeys(keys, l.fadeIn+l.fadeOut>0 ? alphaKeys.ToArray() :
                              new[] { new GradientAlphaKey(sprite ? a : 0, 0), new GradientAlphaKey(a, .15f),
                                      new GradientAlphaKey(sprite && l.loop ? a : 0, 1) });
                 col.color = new ParticleSystem.MinMaxGradient(grad);

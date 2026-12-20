@@ -1,0 +1,182 @@
+import { useState, useRef, useEffect } from "react";
+import { Search, Star, Play, Pause, FolderOpen } from "lucide-react";
+import {
+  example,
+  preset,
+  names,
+  descriptions,
+  lengthOf,
+  type Project,
+} from "./model";
+import { createScene } from "./scene";
+import { collection } from "./collection";
+export const library: Project[] = [
+  ...collection,
+  ...Array.from({ length: 5 }, (_, i) => ({
+    ...example(i),
+    category: "Объём",
+    description: "Объёмный проект Aether 2",
+  })),
+  ...names.map((_, i) => ({
+    ...preset(i),
+    category: "Классика",
+    description: descriptions[i],
+  })),
+];
+const categories = ["Все", ...new Set(library.map((p) => p.category!))];
+function Preview({ project }: { project: Project }) {
+  const canvas = useRef<HTMLCanvasElement>(null),
+    [run, set] = useState(false),
+    running = useRef(run);
+  running.current = run;
+  useEffect(() => {
+    const sc = createScene(
+      canvas.current!,
+      () => {},
+      () => {},
+    );
+    sc.build(project);
+    sc.configure(-1, "select", false, false);
+    let id = 0,
+      was = performance.now(),
+      time = lengthOf(project) * 0.36;
+    function tick(now: number) {
+      if (running.current)
+        time = (time + (now - was) / 1000) % lengthOf(project);
+      was = now;
+      sc.frame(time);
+      id = requestAnimationFrame(tick);
+    }
+    id = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(id);
+      sc.dispose();
+    };
+  }, [project]);
+  return (
+    <div className="preview">
+      <canvas ref={canvas} />
+      <button
+        className="glass"
+        title={run ? "Пауза превью" : "Пуск превью"}
+        onClick={() => set(!run)}
+      >
+        {run ? <Pause /> : <Play />}
+      </button>
+    </div>
+  );
+}
+export function LibraryBrowser({ open }: { open: (p: Project) => void }) {
+  const [query, search] = useState(""),
+    [cat, filter] = useState("Все"),
+    [only, fav] = useState(false),
+    [selected, select] = useState(0),
+    [stars, update] = useState<number[]>(() =>
+      JSON.parse(localStorage.getItem("lb-stars") || "[]"),
+    );
+  const results = library
+    .map((p, i) => ({ p, i }))
+    .filter(
+      ({ p, i }) =>
+        (!only || stars.includes(i)) &&
+        (cat === "Все" || p.category === cat) &&
+        [p.name, p.category, p.description, ...(p.tags || [])]
+          .join(" ")
+          .toLowerCase()
+          .includes(query.trim().toLowerCase()),
+    );
+  const current = results.find((x) => x.i === selected) ?? results[0],
+    p = current?.p;
+  function toggle(i: number) {
+    const next = stars.includes(i)
+      ? stars.filter((x) => x !== i)
+      : [...stars, i];
+    update(next);
+    localStorage.setItem("lb-stars", JSON.stringify(next));
+  }
+  return (
+    <>
+      <div className="filters">
+        <Search />
+        <input
+          type="text"
+          autoFocus
+          placeholder="Поиск по названию, тегу или описанию"
+          value={query}
+          onChange={(e) => search(e.target.value)}
+        />
+        <select value={cat} onChange={(e) => filter(e.target.value)}>
+          {categories.map((x) => (
+            <option key={x}>{x}</option>
+          ))}
+        </select>
+        <button
+          className={only ? "active" : ""}
+          onClick={() => fav(!only)}
+          title="Избранное"
+        >
+          <Star fill={only ? "currentColor" : "none"} />
+          {stars.length}
+        </button>
+      </div>
+      {p ? (
+        <div className="browser">
+          <div className="tiles">
+            {results.map(({ p, i }) => (
+              <div key={i} className={i === current.i ? "picked" : ""}>
+                <button
+                  title={p.name}
+                  onClick={() => select(i)}
+                  onDoubleClick={() => open(p)}
+                >
+                  <i
+                    style={{
+                      backgroundPosition: `${(i % 11) * 10}% ${Math.floor(i / 11) * 10}%`,
+                    }}
+                  />
+                  <span>{p.name}</span>
+                </button>
+                <button
+                  aria-label={"Избранное: " + p.name}
+                  onClick={() => toggle(i)}
+                >
+                  <Star fill={stars.includes(i) ? "#ffc353" : "none"} />
+                </button>
+              </div>
+            ))}
+          </div>
+          <div className="previewPane">
+            <Preview project={p} />
+            <small>
+              {p.category} · {p.layers.length} сл. · {lengthOf(p).toFixed(1)} с
+            </small>
+            <h3>{p.name}</h3>
+            <p>{p.description}</p>
+            <button className="primary" onClick={() => open(p)}>
+              <FolderOpen />
+              Открыть проект
+            </button>
+            {p.category === "Рей" && (
+              <a href="./rei.jpg" download>
+                Скачать ракурсы Рей
+              </a>
+            )}
+          </div>
+        </div>
+      ) : (
+        <p>Нет подходящих эффектов</p>
+      )}
+      <div className="catalogFoot">
+        <span>
+          {results.length} из {library.length}
+        </span>
+        <a href="./atlas.jpg" download>
+          Контактный лист
+        </a>
+        <a href="./CATALOG.md" download>
+          Каталог LIGHTBOUND
+        </a>
+      </div>
+    </>
+  );
+}

@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace Aether
 {
-[BepInPlugin(Id, "Aether VFX", "2.0.0"), BepInProcess("StudioNEOV2"), BepInDependency(KKAPI.KoikatuAPI.GUID)]
+[BepInPlugin(Id, "Aether VFX", "2.1.0"), BepInProcess("StudioNEOV2"), BepInDependency(KKAPI.KoikatuAPI.GUID)]
 public class Plugin : BaseUnityPlugin
 {
     public const string Id = "org.aethervfx.hs2.studio.67da32d5";
@@ -77,9 +77,9 @@ public sealed class Controller : SceneCustomFunctionController
     int page;
     static readonly string[] Groups = {
         " name parent x y z rx ry rz sx sy sz world ",
-        " meshFile segments radius height width turns ax ay az bx by bz ",
-        " image color end blend texture opacity glow fresnel pulse shaderNoise scrollX scrollY speedColor ",
-        " rate max seed life speed spread radius angle size px py pz distance stretch trails collision ",
+        " warp meshFile segments radius height width turns ax ay az bx by bz ",
+        " ripple edgeSoft frontOnly image color middle midAt fadeIn fadeOut end blend texture opacity glow fresnel pulse shaderNoise scrollX scrollY speedColor ",
+        " rate max seed life speedStart speedMid speedEnd speed spread radius angle size px py pz distance stretch trails collision ",
         " rotation spin gravity orbit noise force vx vy vz radial limit pull tx ty tz ",
         " size duration delay loop sim burst cycles interval probability speedSize animateSize "
     };
@@ -180,6 +180,8 @@ public sealed class Controller : SceneCustomFunctionController
     int index;
     Project draft = new Project();
     ObjectCtrlInfo target;
+    string search="";
+    readonly Dictionary<string,string> labels=new Dictionary<string,string>();
     string[] builtIns = new string[0], files = new string[0];
     Stack<string> undo = new Stack<string>(), redo = new Stack<string>();
     float seek;
@@ -198,7 +200,18 @@ public sealed class Controller : SceneCustomFunctionController
     }
     void Refresh()
     {
-        builtIns = Directory.GetFiles(Presets, "*.json");
+        builtIns = Directory.GetFiles(Presets, "*.json").OrderBy(x=>x).ToArray();
+        labels.Clear();
+        foreach (var path in builtIns)
+        {
+            var stem=Path.GetFileNameWithoutExtension(path);
+            try
+            {
+                var info=Project.Read(File.ReadAllText(path));
+                labels[path]=stem+" · "+info.category+" · "+info.name;
+            }
+            catch(Exception e){ labels[path]=stem+" · ! "+e.Message; }
+        }
         files = Directory.GetFiles(Files, "*.json")
                     .Select(x => Path.GetFileNameWithoutExtension(x))
                     .OrderBy(x => x)
@@ -232,6 +245,11 @@ public sealed class Controller : SceneCustomFunctionController
         if (id < 0)
             throw new InvalidOperationException("Invalid scene ID");
         var p = Project.Read(project.Json());
+        var all=entries.Where(pair=>pair.Key!=id).Select(pair=>pair.Value.project).Concat(new[]{p}).ToArray();
+        var visible=all.SelectMany(x=>x.layers).Where(x=>x.visible).ToArray();
+        var particles=all.Sum(x=>Math.Min(new[]{2000,6000,12000,24000}[x.quality],x.layers.Where(l=>l.visible && l.kind!=4 && l.kind!=10).Sum(l=>l.kind==0 || l.kind==11 || (l.kind>=6&&l.kind<=8) ? Math.Max(1,l.max):1)));
+        if(all.Length>24 || particles>48000 || visible.Length>192 || visible.Count(l=>l.kind>=10)>128 || visible.Count(l=>l.kind==4)>12)
+            throw new InvalidOperationException("Aether: scene budget exceeded (24 FX, 48k particles, 192 layers, 128 mesh layers, 12 lights)");
         var root = Runtime.Build(p, obj.guideObject.transformTarget);
         Drop(id);
         entries[id] = new Entry { project = p, root = root };
@@ -624,8 +642,13 @@ public sealed class Controller : SceneCustomFunctionController
             }
             scroll = GUILayout.BeginScrollView(scroll);
             string before = draft.Json();
-            draft.quality = GUILayout.SelectionGrid(draft.quality, new[] { "2k", "6k", "12k" }, 3);
+            draft.quality = GUILayout.SelectionGrid(draft.quality, new[] { "2k", "6k", "12k", "24k" }, 4);
             draft.name = GUILayout.TextField(draft.name, 80);
+            GUILayout.BeginHorizontal();
+            if(Btn("Свет −10%"))foreach(var item in draft.layers)if(!item.locked)item.glow*=.9f;
+            if(Btn("Свет +10%"))foreach(var item in draft.layers)if(!item.locked)item.glow=Mathf.Min(16,item.glow*1.1f);
+            if(Btn("Обновить список"))Refresh();
+            GUILayout.EndHorizontal();
             for (int i = 0; i < draft.layers.Count; i++)
                 if (Btn((index == i ? "▶ " : "") + (i + 1) + ". " + draft.layers[i].name))
                     index = i;
@@ -761,12 +784,17 @@ public sealed class Controller : SceneCustomFunctionController
             foreach (var f in files)
                 if (Btn(f))
                     file = f;
-            GUILayout.Label("Встроенные · открыть копию");
+            GUILayout.Label("Встроенные · поиск по категории или названию");
+            search=GUILayout.TextField(search,64);
             foreach (var path in builtIns)
-                if (Btn(Path.GetFileNameWithoutExtension(path)))
+                if (labels[path].IndexOf(search,StringComparison.OrdinalIgnoreCase)>=0 && Btn(labels[path]))
                 {
-                    var project = Project.Read(File.ReadAllText(path));
-                    Change(() => draft = project);
+                    try {
+                        var project = Project.Read(File.ReadAllText(path));
+                        Change(() => draft = project);
+                        message=project.description ?? project.name;
+                        scroll=Vector2.zero;
+                    } catch(Exception error) { message=error.Message; }
                 }
             if (initial != draft.Json() && live && due == 0)
                 due = Time.unscaledTime + .12f;

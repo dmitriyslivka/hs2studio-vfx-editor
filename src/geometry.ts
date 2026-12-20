@@ -59,6 +59,35 @@ export function geometry(l: Layer, width = l.width) {
     return g;
   }
   if (k === 1) return new T.TorusGeometry(r, width, 8, n).rotateX(Math.PI / 2);
+  if (k === 2 && (l.image || l.warp || l.edgeSoft || l.ripple)) {
+    const p = [],
+      uv = [],
+      indices = [],
+      rows = 20;
+    for (let i = 0; i <= n; i++)
+      for (let j = 0; j <= rows; j++) {
+        const u = i / n,
+          v = j / rows,
+          a = u * 2 * Math.PI,
+          d = r + (1 - 2 * v) * width;
+        p.push(
+          d * Math.sin(a),
+          l.warp * Math.sin(3 * a + v * 5) * Math.sin(v * Math.PI),
+          d * Math.cos(a),
+        );
+        uv.push(u, v);
+        const f = p.length / 3 - 1;
+        if (i * j)
+          indices.push(f - rows - 2, f - 1, f, f - rows - 2, f, f - rows - 1);
+      }
+    const g = new T.BufferGeometry();
+    g.setAttribute("position", new T.Float32BufferAttribute(p, 3));
+    g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+    g.setIndex(indices);
+    g.computeVertexNormals();
+    g.userData.polar = true;
+    return g;
+  }
   if (k === 2)
     return new T.RingGeometry(Math.max(0, r - width), r + width, n).rotateX(
       -Math.PI / 2,
@@ -80,6 +109,21 @@ export function geometry(l: Layer, width = l.width) {
           new V(l.bx, l.by, l.bz),
           new V(0, h / 2, 0),
         );
+  if (k === 7 && l.warp) {
+    const path = new T.CatmullRomCurve3(
+      Array.from({ length: n + 1 }, (_, i) => {
+        const u = i / n,
+          a = 71 * u + l.seed;
+        return curve
+          .getPoint(u)
+          .addScaledVector(
+            new V(Math.sin(a * 3) + Math.sin(a * 0.7), 0, Math.sin(a * 1.3)),
+            l.warp * Math.sin(u * Math.PI),
+          );
+      }),
+    );
+    return new T.TubeGeometry(path, n, width, 6);
+  }
   if (k !== 6) return new T.TubeGeometry(curve, n, width, 8);
   const p: number[] = [],
     uv: number[] = [],

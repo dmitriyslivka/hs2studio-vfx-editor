@@ -147,6 +147,17 @@ export function layer(
     shaderNoise: 0,
     meshFile: "",
     image: "",
+    ripple: 0,
+    edgeSoft: 0,
+    frontOnly: false,
+    speedStart: 1,
+    speedMid: 1,
+    speedEnd: 1,
+    middle: "",
+    midAt: 0.5,
+    fadeIn: 0,
+    fadeOut: 0,
+    warp: 0,
     animateSize: false,
     ...extra,
   };
@@ -156,6 +167,9 @@ export type Project = {
   version: number;
   quality: number;
   author: string;
+  category?: string;
+  description?: string;
+  tags?: string[];
   name: string;
   layers: Layer[];
 };
@@ -323,17 +337,55 @@ export function parse(raw: string): Project {
     p.layers.length > 32
   )
     throw Error("Неверная версия или структура проекта");
+  if (
+    p.tags != null &&
+    (!Array.isArray(p.tags) ||
+      p.tags.some((s: unknown) => typeof s !== "string"))
+  )
+    throw Error("Теги");
+  if (
+    [p.description, p.category, p.author].some(
+      (v) => v != null && typeof v !== "string",
+    )
+  )
+    throw Error("Описание");
   if (p.version === 1) {
     p.version = 2;
     p.quality = 2;
     p.author = "";
     p.layers = p.layers.map((l: Layer) => ({ ...layer(), ...l }));
   }
-  if (![0, 1, 2].includes(p.quality)) throw Error("Качество");
+  if (![0, 1, 2, 3].includes(p.quality)) throw Error("Качество");
   let i = 0;
   for (const l of p.layers) {
+    if (!l || typeof l !== "object") throw Error("Неверный слой " + (i + 1));
     l.meshFile ??= "";
     l.image ??= "";
+    l.ripple ??= 0;
+    l.edgeSoft ??= 0;
+    l.frontOnly ??= false;
+    if (l.edgeSoft < 0 || l.edgeSoft > 0.5 || l.ripple < 0 || l.ripple > 1)
+      throw Error("Поверхность: " + l.name);
+    l.speedStart ??= 1;
+    l.speedMid ??= 1;
+    l.speedEnd ??= 1;
+    if (
+      [l.speedStart, l.speedMid, l.speedEnd].some((n) => n < 0 || n > 5) ||
+      l.fadeIn + l.fadeOut > 1
+    )
+      throw Error("Кривая: " + l.name);
+    l.middle ??= "";
+    l.midAt ??= 0.5;
+    l.fadeIn ??= 0;
+    l.fadeOut ??= 0;
+    l.warp ??= 0;
+    if (
+      (l.middle && !/^#[a-f0-9]{6}$/i.test(l.middle)) ||
+      l.midAt <= 0 ||
+      l.midAt >= 1 ||
+      [l.fadeIn, l.fadeOut].some((v) => v < 0 || v > 1)
+    )
+      throw Error("Градиент: " + l.name);
     for (const [k, v] of Object.entries(layer()))
       if (
         typeof l[k] !== typeof v ||
@@ -541,4 +593,16 @@ export function example(i = 0) {
     sparks,
     light,
   ]);
+}
+
+// Integral of the piecewise-linear speed multiplier, in seconds.
+export function travel(l: Layer, t: number) {
+  const u = t / l.life,
+    a = Math.min(0.5, u),
+    b = Math.max(0, u - 0.5);
+  return (
+    l.life *
+    (a * (l.speedStart + a * (l.speedMid - l.speedStart)) +
+      b * (l.speedMid + b * (l.speedEnd - l.speedMid)))
+  );
 }

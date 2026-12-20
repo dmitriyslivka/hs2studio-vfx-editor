@@ -5,11 +5,11 @@
   color-scheme: dark;
   color: #dde2ec;
   background: #101217;
-  --mint: #55e4c6;
+  --mint: #b09aff;
   --muted: #939cae;
-  --line: #2a2e37;
-  --panel: #181b22;
-  --control: #232730;
+  --line: #30303d;
+  --panel: #191a22;
+  --control: #252630;
   --rail: #383e48;
   --left: clamp(236px, 18.6vw, 310px);
   --right: clamp(302px, 22.6vw, 390px);
@@ -90,12 +90,12 @@ form input,
 }
 input:focus,
 select:focus {
-  border-color: #40bca9;
+  border-color: #a387ef;
 }
 select {
   cursor: pointer;
   appearance: none;
-  background: #232730
+  background: #252630
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='7'%3E%3Cpath fill='none' stroke='%2398a3b6' stroke-width='1.4' d='M1 1l5 5 5-5'/%3E%3C/svg%3E")
     no-repeat right 9px center;
   background-size: 10px;
@@ -203,7 +203,7 @@ footer,
 header,
 footer {
   grid-column: 1/-1;
-  background: #15181e;
+  background: #15161d;
 }
 header {
   border-bottom: 1px solid var(--line);
@@ -384,9 +384,9 @@ aside,
   white-space: nowrap;
 }
 .layer.chosen {
-  background: #1b3839;
-  border-color: #2e6b66;
-  color: #ddfff8;
+  background: #33294c;
+  border-color: #654d9b;
+  color: #f2edff;
 }
 .layer > button {
   width: 22px;
@@ -491,7 +491,7 @@ canvas {
 }
 .glass {
   display: flex;
-  background: #191e27ed;
+  background: #191a26ed;
   color: #b5c0d2;
   border: 1px solid #343b47;
   box-shadow: 0 3px 12px #0002;
@@ -541,7 +541,7 @@ canvas {
 }
 .glass .active,
 nav .active {
-  background: #1e4444;
+  background: #3a3057;
 }
 .axes {
   right: 21px;
@@ -733,7 +733,7 @@ section {
   min-width: 0;
   border: 1px solid #323743;
   border-radius: 5px;
-  background: #22262f;
+  background: #242530;
   height: 28px;
   padding-left: 6px;
   font-weight: 400;
@@ -854,7 +854,7 @@ section {
   border-radius: 6px;
 }
 .transportCenter button.active {
-  background: #21403f;
+  background: #352b52;
 }
 .time {
   font-size: 12px;
@@ -915,7 +915,7 @@ section {
   overflow: hidden;
 }
 .labels button.focus {
-  background: #213335;
+  background: #302940;
   color: #e3fbf9;
 }
 .labels svg {
@@ -947,7 +947,7 @@ section {
   background:
     repeating-linear-gradient(90deg, #454b59 0 1px, transparent 1px 2%) left
       bottom/100% 5px no-repeat,
-    #181b22;
+    #191a22;
   justify-content: space-between;
   padding-bottom: 5px;
 }
@@ -1434,5 +1434,300 @@ form button {
   }
   .presets .panelTitle {
     height: 32px;
+  }
+}
+.primary,
+.transportCenter .play {
+  background: linear-gradient(125deg, #9869fa, #7749ee);
+  color: white;
+  border: 1px solid #ffffff24;
+  box-shadow: 0 2px 10px #6032e526;
+}
+.primary:hover,
+.transportCenter .play:hover {
+  background: #a07aff;
+  color: white;
+}
+.brand strong {
+  font-weight: 700;
+}
+.brand {
+  letter-spacing: -0.65px;
+}
+.brand svg {
+  margin-right: 3px;
+}
+.topRight {
+  gap: 2px;
+}
+.topRight svg {
+  height: 17px;
+  width: 17px;
+}
+.layer.chosen {
+  box-shadow: inset 2px 0 #b596ff;
+}
+.layer > button {
+  color: #a1a7ba;
+}
+.layer > .active {
+  color: #b79cff;
+}
+.sceneInfo b,
+footer b {
+  background: #54e5b3;
+}
+.needle,
+.needle:before {
+  background: #51e4cb;
+}
+.viewport {
+  background: #090913;
+}
+.viewport.checker {
+  background: repeating-conic-gradient(#40424a 0 25%, #30323b 0 50%) 0/26px 26px;
+}
+.curve {
+  touch-action: none;
+  cursor: crosshair;
+  background: repeating-linear-gradient(
+    0deg,
+    #242530,
+    #242530 16px,
+    #383945 17px
+  );
+  border-radius: 5px;
+}
+.warning {
+  width: 258px;
+  white-space: normal;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #bab7ce;
+  padding: 9px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 5px;
+}
+.catalog {
+  width: min(1010px, 94vw);
+  max-height: 91dvh;
+}
+.filters,
+.catalogFoot {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.filters input {
+  flex: 1;
+}
+.filters select {
+  width: 142px;
+}
+.filters input,
+.filters select {
+  height: 34px;
+}
+.filters button {
+  padding: 0 8px;
+  border: 1px solid var(--line);
+}
+.filters > svg,
+.catalogFoot a {
+  color: var(--mint);
+}
+.browser {
+  display: grid;
+  grid-template-columns: 1.7fr 1fr;
+  gap: 14px;
+  margin: 14px 0;
+  height: min(56vh, 560px);
+}
+.tiles {
+  display: grid;
+  grid-auto-rows: max-content;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-content: start;
+  overflow: auto;
+  scrollbar-width: thin;
+  gap: 9px;
+  scrollbar-color: #454052 transparent;
+  padding-right: 6px;
+}
+.tiles > div {
+  border-radius: 8px;
+  position: relative;
+  background: #22232f;
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.tiles > div:hover,
+.tiles > .picked {
+  border-color: var(--mint);
+  background: #3a3151;
+}
+.tiles button:first-child {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.tiles i {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4/3;
+  background: url("/atlas.jpg") 0/1100% 1100%;
+}
+.tiles span {
+  display: block;
+  font-size: 12px;
+  padding: 9px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  text-align: left;
+}
+.tiles button + button {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  background: #19192895;
+}
+.previewPane {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  gap: 9px;
+}
+.previewPane p,
+.previewPane h3 {
+  margin: 0;
+}
+.previewPane p {
+  font-size: 12px;
+  line-height: 1.5;
+  color: #bfbed0;
+}
+.previewPane button.primary {
+  min-height: 34px;
+}
+.preview {
+  position: relative;
+  min-height: 145px;
+  flex: 1;
+  background: #090913;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.preview button {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+}
+.previewPane a,
+.catalogFoot {
+  font-size: 12px;
+  color: var(--muted);
+}
+.catalogFoot span {
+  margin-right: auto;
+}
+.catalogFoot a {
+  padding: 4px;
+}
+@media (min-width: 1101px) {
+  :root {
+    --left: clamp(252px, 19vw, 336px);
+    --right: clamp(314px, 23.2vw, 414px);
+  }
+}
+@media (max-width: 1100px) {
+  header .libraryBtn span,
+  .step {
+    display: none;
+  }
+  .transport {
+    gap: 4px;
+  }
+  .transportCenter {
+    gap: 1px;
+  }
+  .libraryBtn {
+    padding: 0;
+  }
+}
+@media (max-width: 900px) {
+  .tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .libraryBtn,
+  .libraryBtn svg {
+    display: none;
+  }
+  .browser {
+    grid-template-columns: 1fr 1fr;
+  }
+  .topRight {
+    gap: 0;
+  }
+  .topRight button {
+    min-width: 26px;
+    width: 26px;
+  }
+}
+@media (max-width: 620px) {
+  .catalog {
+    max-height: 96dvh;
+  }
+  .catalog .modalBody {
+    padding: 10px;
+  }
+  .filters {
+    gap: 6px;
+  }
+  .filters > svg {
+    display: none;
+  }
+  .filters select {
+    width: 97px;
+  }
+  .browser {
+    display: flex;
+    flex-direction: column;
+    height: 69dvh;
+  }
+  .tiles {
+    display: flex;
+    min-height: 123px;
+    max-height: 123px;
+    overflow-x: auto;
+  }
+  .tiles > div {
+    min-width: 116px;
+  }
+  .previewPane {
+    flex: 1;
+  }
+  .catalogFoot {
+    font-size: 10px;
+    gap: 4px;
+  }
+  .previewPane h3 {
+    font-size: 14px;
+  }
+  .previewPane p {
+    font-size: 11px;
+  }
+  .topRight {
+    right: 7px;
+  }
+  .topLeft {
+    left: 7px;
+  }
+  .topLeft .glass {
+    font-size: 11px;
+    padding: 0 6px;
+    gap: 4px;
+  }
+  .warning {
+    width: 226px;
   }
 }

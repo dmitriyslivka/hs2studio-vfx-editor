@@ -1,3 +1,4 @@
+import { objSource, safe } from "./bundle";
 import { useState, type ReactNode } from "react";
 import {
   Box,
@@ -179,8 +180,22 @@ export default function Inspector({
               if (!f) return;
               try {
                 if (f.size > 4194304) throw Error("Файл > 4 МБ");
-                if (obj) objects.set(f.name, readObj(await f.text()));
-                else {
+                safe(f.name);
+                if (
+                  [
+                    "plasma.jpg",
+                    "core.jpg",
+                    "vortex.jpg",
+                    "silk.jpg",
+                    "glyph.png",
+                  ].includes(f.name)
+                )
+                  throw Error("Зарезервированное имя");
+                if (obj) {
+                  const str = await f.text();
+                  objects.set(f.name, readObj(str));
+                  objSource.set(f.name, str);
+                } else {
                   const url = URL.createObjectURL(f),
                     img = new Image();
                   img.src = url;
@@ -206,8 +221,20 @@ export default function Inspector({
       <span>Градиент</span>
       <div
         className="gradient"
-        style={{ background: `linear-gradient(90deg,${l.color},${l.end})` }}
+        style={{
+          position: "relative",
+          background: `linear-gradient(90deg,${l.color},${l.middle ? l.middle + " " + l.midAt * 100 + "%," : ""}${l.end})`,
+        }}
       >
+        {l.middle && (
+          <input
+            type="color"
+            style={{ position: "absolute", left: `${l.midAt * 100}%` }}
+            value={l.middle}
+            title="Средний цвет"
+            onChange={(e) => patch({ middle: e.target.value })}
+          />
+        )}
         {(["color", "end"] as const).map((k) => (
           <input
             key={k}
@@ -228,6 +255,19 @@ export default function Inspector({
       {range("glow", "Свечение", 0, 4)}
       {tab === 1 && (
         <>
+          <button onClick={() => patch({ middle: l.middle ? "" : "#ffffff" })}>
+            {l.middle ? "Убрать средний цвет" : "+ Средний цвет"}
+          </button>
+          {l.middle && range("midAt", "Позиция", 0.01, 0.99)}
+          {range("fadeIn", "Появление", 0, Math.max(0.001, 1 - l.fadeOut))}
+          {range("fadeOut", "Затухание", 0, Math.max(0.001, 1 - l.fadeIn))}
+          {l.kind === 10 && (
+            <>
+              {range("ripple", "Деформация", 0, 1, 0.001)}
+              {range("edgeSoft", "Мягкость V", 0, 0.5, 0.001)}
+              {flag("frontOnly", "Только лицевая сторона")}
+            </>
+          )}
           {asset()}
           {pick("texture", "Спрайт", ["Мягкий", "Квадрат"])}
           {range("fresnel", "Fresnel", 0, 5)}
@@ -271,7 +311,9 @@ export default function Inspector({
                     {range("radius", "Радиус", 0.01, 4)}
                     {range("segments", "Сегменты", 8, 192, 1)}
                     {[1, 2, 5, 6, 7].includes(l.meshType) &&
-                      range("width", "Толщина", 0.001, 0.5, 0.001)}
+                      range("width", "Толщина", 0.001, 2, 0.001)}
+                    {[2, 7].includes(l.meshType) &&
+                      range("warp", "Изгиб", 0, 1, 0.001)}
                     {l.meshType > 2 && range("height", "Высота", 0.01, 10)}
                     {l.meshType === 5 && range("turns", "Витки", 0.1, 16)}
                     {l.meshType >= 6 && (
@@ -368,10 +410,58 @@ export default function Inspector({
                 </>
               )}
             </Section>
+            {particle && (
+              <Section name="Кривая скорости" icon={Wind}>
+                <svg className="curve" viewBox="0 0 200 54">
+                  <polyline
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    points={[l.speedStart, l.speedMid, l.speedEnd]
+                      .map((v, i) => `${100 * i},${52 - 10 * v}`)
+                      .join(" ")}
+                  />
+                </svg>
+                {range("speedStart", "Начало ×", 0, 5)}
+                {range("speedMid", "50% ×", 0, 5)}
+                {range("speedEnd", "Конец ×", 0, 5)}
+              </Section>
+            )}
             <Section name="Кривая размера" icon={Diamond}>
               {l.kind === 10 && flag("animateSize", "Включить кривую")}
               {flag("speedSize", "Размер по скорости")}
-              <svg className="curve" viewBox="0 0 200 50">
+              <svg
+                className="curve"
+                viewBox="-5 -5 210 60"
+                preserveAspectRatio="none"
+                onPointerDown={(e) =>
+                  e.currentTarget.setPointerCapture(e.pointerId)
+                }
+                onPointerMove={(e) => {
+                  if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                  const r = e.currentTarget.getBoundingClientRect(),
+                    j = Math.round(((e.clientX - r.left) / r.width) * 4),
+                    v = Math.min(
+                      2,
+                      Math.max(
+                        0,
+                        (54 - (60 * (e.clientY - r.top)) / r.height) / 24,
+                      ),
+                    );
+                  patch({
+                    curve: l.curve.map((n, k) => (k === j ? +v.toFixed(2) : n)),
+                  });
+                }}
+              >
+                {l.curve.map((n, i) => (
+                  <circle
+                    key={i}
+                    cx={i * 50}
+                    cy={49 - n * 24}
+                    r={3}
+                    fill="currentColor"
+                  />
+                ))}
                 <polyline
                   fill="none"
                   stroke="currentColor"

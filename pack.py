@@ -11,6 +11,8 @@ Studio/Unity/Assets/Editor/BuildAether.cs Studio/Unity/Assets/Aether.shader'''.s
 files += [f'Studio/Projects/Aether{i:02}.json' for i in range(1, 27)]
 files += [f'Studio/Projects/Volume{i:02}.json' for i in range(1, 6)]
 files += [f'Studio/Frames/{i:02}.jpg' for i in range(1, 27)]
+files += [f'Studio/Projects/LB{i:03}.json' for i in range(1,91)]
+files += 'src/Library.tsx src/bundle.ts src/collection.ts library.mjs textures.py CATALOG.md public/CATALOG.md public/atlas.jpg public/rei.jpg public/glyph.png public/silk.jpg public/vortex.jpg'.split()
 output = root / 'public/Aether-source.zip'
 temporary = output.with_suffix('.tmp')
 with ZipFile(temporary, 'w', ZIP_DEFLATED) as arc:
