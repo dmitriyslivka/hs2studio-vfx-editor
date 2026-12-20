@@ -1,917 +1,1044 @@
-import { useState, useRef, useEffect, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
+  Activity,
+  ArrowDownToLine,
   Box,
+  Camera,
+  Check,
   ChevronDown,
-  FolderOpen,
-  Undo2,
-  Redo2,
-  Pencil,
-  Save,
-  Download,
-  CircleHelp,
-  Layers3,
-  Plus,
+  ChevronRight,
+  CircleDashed,
+  CircleDot,
+  Clipboard,
+  Copy,
+  Ellipsis,
   Eye,
   EyeOff,
-  LockKeyhole,
-  LockKeyholeOpen,
+  FileJson,
+  FilePlus2,
+  FolderOpen,
+  Focus,
+  Grid2X2,
+  Grid3x3,
+  GripVertical,
+  Hand,
+  Layers3,
   Library,
-  Search,
-  MousePointer2,
-  Move,
-  RotateCw,
-  Scaling,
-  Grid2x2,
+  Lightbulb,
+  Lock,
+  LockOpen,
   Maximize,
   Minimize,
+  MousePointer2,
+  Move,
+  Orbit,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  Redo2,
   Repeat2,
+  Rotate3D,
+  Save,
+  Scaling,
   SkipBack,
   SkipForward,
-  Pause,
-  Play,
-  Orbit,
+  SlidersHorizontal,
   Sparkles,
-  Sun,
-  Lightbulb,
-  Atom,
-  Wind,
-  CircleDot,
-  Cloud,
-  Zap,
-  Star,
-  X,
-  Check,
-  FilePlus,
-  FileJson,
+  Square,
   Trash2,
-  Copy,
-  ArrowUp,
-  ArrowDown,
-  ClipboardPaste,
-  Settings2,
-  Activity,
+  Undo2,
+  Upload,
+  X,
+  ZoomIn,
+  ZoomOut,
+  Globe,
   Clock3,
-  ImageDown,
-  ChevronRight,
-  RefreshCcw,
+  Settings2,
+  Wind,
+  Download,
+  type LucideIcon,
 } from "lucide-react";
+import { Vector3 } from "three";
+import { createScene, type Tool } from "./scene";
 import Inspector from "./Inspector";
 import {
-  descriptions,
-  names,
-  types,
+  example,
   layer,
   lengthOf,
-  preset,
+  names,
   parse,
+  preset,
+  project,
+  types,
   type Layer,
   type Project,
 } from "./model";
-import { draw } from "./render";
-const icons = [
-  Sparkles,
-  Atom,
-  Orbit,
-  Sun,
-  Lightbulb,
-  CircleDot,
-  Wind,
-  Cloud,
-  Zap,
-  Star,
-];
-const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
-function download(url: string, name: string) {
-  let a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.click();
-}
-function App() {
-  const [p, P] = useState<Project>(() => {
-      try {
-        return parse(localStorage.draft!);
-      } catch {
-        return preset(0);
-      }
-    }),
-    [sel, S] = useState(0),
-    [playing, play] = useState(true),
-    [repeat, R] = useState(true),
-    [speed, V] = useState(1),
-    [zoom, Z] = useState(1),
-    [grid, G] = useState(true),
-    [quality, Q] = useState(2),
-    [tool, T] = useState(0),
-    [full, F] = useState(false),
-    [search, H] = useState(false),
-    [query, U] = useState(""),
-    [fold, D] = useState(false),
-    [modal, M] = useState(""),
-    [text, A] = useState(""),
-    [notice, N] = useState(""),
-    [popup, B] = useState({ name: "", x: 0, y: 0, index: 0 }),
-    [wide, L] = useState(false);
-  const past = useRef<Project[]>([]),
-    future = useRef<Project[]>([]),
-    clip = useRef<Layer | null>(null),
-    clock = useRef(1.6),
-    canvas = useRef<HTMLCanvasElement>(null),
-    head = useRef<HTMLDivElement>(null),
-    readout = useRef<HTMLSpanElement>(null),
-    stats = useRef<HTMLSpanElement>(null),
-    file = useRef<HTMLInputElement>(null),
-    timer = useRef(0),
-    drag = useRef<{ x: number; y: number; l: Layer } | null>(null),
-    moving = useRef(-1),
-    group = useRef(false),
-    gesturing = useRef(false);
-  const layers = p.layers,
-    l = layers[sel],
-    len = lengthOf(p),
-    close = () => B({ ...popup, name: "" }),
-    toast = (s: string) => {
-      N(s);
-      clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => N(""), 2200);
-    };
-  function commit(next: Project, s = sel) {
-    if (!group.current) {
-      past.current.push(p);
-      if (past.current.length > 80) past.current.shift();
-    }
-    if (gesturing.current) group.current = true;
-    future.current = [];
-    P(next);
-    S(clamp(s, 0, Math.max(0, next.layers.length - 1)));
+const key = "aether-2:",
+  draft = key + "draft",
+  saved = key + "saved:";
+function boot() {
+  try {
+    return parse(localStorage.getItem(draft) ?? "");
+  } catch {
+    return example();
   }
-  function history(redo = false) {
-    const src = redo ? future : past,
-      dst = redo ? past : future,
-      v = src.current.pop();
-    if (v) {
-      dst.current.push(p);
-      P(v);
-      S(Math.max(0, Math.min(sel, v.layers.length - 1)));
+}
+function icon(l: Layer) {
+  return l.kind === 10
+    ? l.meshType === 1
+      ? Orbit
+      : l.meshType === 0
+        ? CircleDashed
+        : Box
+    : l.kind === 4
+      ? Lightbulb
+      : l.kind === 11
+        ? Box
+        : l.kind === 7
+          ? Wind
+          : l.kind === 0
+            ? Sparkles
+            : CircleDot;
+}
+function Button({
+  title,
+  action,
+  active,
+  icon: Icon,
+  children,
+  disabled,
+  cls = "",
+}: {
+  title: string;
+  action: () => void;
+  active?: boolean;
+  icon: LucideIcon;
+  children?: ReactNode;
+  disabled?: boolean;
+  cls?: string;
+}) {
+  return (
+    <button
+      title={title}
+      aria-label={title}
+      disabled={disabled}
+      className={cls + (active ? " active" : "")}
+      onClick={action}
+    >
+      <Icon />
+      {children}
+    </button>
+  );
+}
+const views = ["Перспектива", "Спереди", "Сверху", "Сбоку"],
+  tools: [Tool, LucideIcon, string][] = [
+    ["select", MousePointer2, "Выбор"],
+    ["translate", Move, "Перемещение"],
+    ["rotate", Rotate3D, "Вращение"],
+    ["scale", Scaling, "Масштаб"],
+    ["pan", Hand, "Панорама"],
+  ];
+const cards = ["Портал", "Огненный вихрь", "Кристаллы", "Печать"];
+export default function App() {
+  const [p, setP] = useState(boot),
+    [idx, setI] = useState(0),
+    [menu, setM] = useState(""),
+    [tool, setTool] = useState<Tool>("select"),
+    [grid, toggleGrid] = useState(true),
+    [full, toggleFull] = useState(false),
+    [local, toggleLocal] = useState(false),
+    [view, setView] = useState(views[0]),
+    [msg, message] = useState(""),
+    [playing, play] = useState(false),
+    [repeat, loop] = useState(true),
+    [speed, tempo] = useState(1),
+    [time, setTime] = useState(2.4),
+    [zoom, setZoom] = useState(1),
+    [stats, setStats] = useState({ fps: 0, count: 0 }),
+    [gpu, setGpu] = useState(true),
+    [clip, copy] = useState<Layer>(),
+    [mobile, setMobile] = useState("scene");
+  const canvas = useRef<HTMLCanvasElement>(null),
+    scene = useRef<ReturnType<typeof createScene> | null>(null),
+    undo = useRef<Project[]>([]),
+    redo = useRef<Project[]>([]),
+    drag = useRef(0),
+    timer = useRef(0),
+    axis = useRef<SVGSVGElement>(null),
+    input = useRef<HTMLInputElement>(null),
+    last = useRef({ key: "", time: 0 }),
+    name = useRef<HTMLInputElement>(null);
+  const l = p.layers[idx],
+    duration = lengthOf(p),
+    dialog = ["library", "saved", "new", "settings", "rename", "add"].includes(
+      menu,
+    );
+  const live = useRef({ time, playing, speed, repeat, duration, patch });
+  live.current = { time, playing, speed, repeat, duration, patch };
+  function notify(s: string) {
+    message(s);
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => message(""), 3500);
+  }
+  function commit(next: Project, i = idx, k = "") {
+    if (next.layers.length > 32) return notify("Не более 32 слоёв");
+    const at = performance.now();
+    if (!k || last.current.key !== k || at - last.current.time > 500) {
+      undo.current.push(p);
+      if (undo.current.length > 80) undo.current.shift();
     }
+    last.current = { key: k, time: at };
+    redo.current = [];
+    setP(next);
+    setI(Math.max(0, Math.min(i, next.layers.length - 1)));
+    setM("");
+  }
+  function history(back = true) {
+    const a = back ? undo : redo,
+      b = back ? redo : undo,
+      v = a.current.pop();
+    if (v) {
+      last.current.key = "";
+      b.current.push(p);
+      setP(v);
+      setI(Math.max(0, Math.min(idx, v.layers.length - 1)));
+    }
+    setM("");
+  }
+  function patch(d: Partial<Layer>, i = idx) {
+    const old = p.layers[i];
+    if (
+      !old ||
+      (old.locked && d.locked === undefined && d.visible === undefined)
+    )
+      return;
+    if (d.parent === 0) d.trigger = 0;
+    commit(
+      { ...p, layers: p.layers.map((v, j) => (i === j ? { ...v, ...d } : v)) },
+      idx,
+      i + Object.keys(d).join(),
+    );
+  }
+  function remove() {
+    if (!l || l.locked) return;
+    const layers = p.layers
+      .filter((_, i) => i !== idx)
+      .map((v) =>
+        v.parent === idx + 1
+          ? { ...v, parent: 0, trigger: 0 }
+          : v.parent > idx + 1
+            ? { ...v, parent: v.parent - 1 }
+            : v,
+      );
+    commit({ ...p, layers });
+  }
+  function move(to: number) {
+    const layers = p.layers.slice();
+    layers.splice(to, 0, ...layers.splice(drag.current, 1));
+    const next = layers.map((v) =>
+      v.parent
+        ? { ...v, parent: layers.indexOf(p.layers[v.parent - 1]) + 1 }
+        : v,
+    );
+    if (next.some((v, i) => v.parent > i))
+      return notify("Родитель должен быть выше дочернего слоя");
+    commit({ ...p, layers: next }, to);
+  }
+  function append(v: Layer) {
+    commit({ ...p, layers: [...p.layers, v] }, p.layers.length);
+    setMobile("inspector");
+  }
+  function duplicate() {
+    if (l) append({ ...l, name: l.name + " · копия", locked: false });
   }
   function load(v: Project) {
     commit(v, 0);
-    clock.current = Math.min(lengthOf(v) * 0.35, 1.6);
-    play(true);
-    R(v.layers.some((x) => x.loop) || !v.layers.length);
-    M("");
-    D(false);
-  }
-  function update(data: Partial<Layer>, i = sel) {
-    if (
-      !layers[i] ||
-      (layers[i].locked &&
-        data.locked === undefined &&
-        data.visible === undefined)
-    )
-      return;
-    commit({
-      ...p,
-      layers: layers.map((a, b) => (b === i ? { ...a, ...data } : a)),
-    });
-  }
-  function add(v: Layer) {
-    if (layers.length >= 32) return toast("Не более 32 слоёв");
-    commit({ ...p, layers: [...layers, v] }, layers.length);
-    D(false);
-    play(true);
-  }
-  function remove(i = sel) {
-    if (layers[i] && !layers[i].locked)
-      commit({ ...p, layers: layers.filter((_, j) => i !== j) }, i);
-  }
-  function move(i: number, j: number) {
-    if (i < 0 || j < 0 || j >= layers.length || i === j) return;
-    const arr = [...layers];
-    arr.splice(j, 0, ...arr.splice(i, 1));
-    commit({ ...p, layers: arr }, j);
-  }
-  function dialog(name: string, value = "") {
-    M(name);
-    A(value);
+    play(false);
+    setTime(Math.min(2.4, lengthOf(v) * 0.48));
+    setMobile("scene");
+    chooseView(views[0]);
+    setTool("select");
   }
   function save() {
     try {
-      localStorage.setItem("Aether:" + p.name, JSON.stringify(p));
-      toast("Проект сохранён в браузере");
-    } catch {
-      toast("Не удалось сохранить проект");
+      parse(JSON.stringify(p));
+      localStorage.setItem(saved + p.name, JSON.stringify(p));
+      notify("Сохранено в «Мои проекты»");
+    } catch (e) {
+      notify(String(e));
     }
+    setM("");
   }
-  function exportJSON() {
-    download(
-      "data:application/json;charset=utf-8," +
-        encodeURIComponent(JSON.stringify(p, null, 2)),
-      p.name + ".json",
-    );
+  function exportFile(png = false) {
+    try {
+      const a = document.createElement("a");
+      a.download = p.name + (png ? ".png" : ".json");
+      a.href = png
+        ? canvas.current!.toDataURL()
+        : URL.createObjectURL(
+            new Blob([JSON.stringify(parse(JSON.stringify(p)), null, 2)], {
+              type: "application/json",
+            }),
+          );
+      a.click();
+      if (!png) setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    } catch (e) {
+      notify(String(e));
+    }
+    setM("");
   }
-  function menu(name: string, e: React.MouseEvent, index = sel) {
-    e.preventDefault();
-    const r = e.currentTarget.getBoundingClientRect();
-    B({
-      name,
-      index,
-      x: clamp(
-        e.type === "contextmenu" ? e.clientX : r.left,
-        5,
-        innerWidth - 244,
-      ),
-      y: Math.max(
-        6,
-        Math.min(
-          e.type === "contextmenu" ? e.clientY : r.bottom + 5,
-          innerHeight - (name === "add" ? 405 : 340),
-        ),
-      ),
-    });
+  function seek(t: number) {
+    play(false);
+    setTime(Math.max(0, Math.min(duration, t)));
   }
   function toggle() {
-    if (clock.current >= len) clock.current = 0;
+    if (!playing && time >= duration) setTime(0);
     play(!playing);
   }
+  function chooseView(s: string) {
+    setView(s);
+    scene.current?.view(s);
+    setM("");
+  }
+  function popup(s: string) {
+    setM(menu === s ? "" : s);
+  }
   useEffect(() => {
-    try {
-      localStorage.draft = JSON.stringify(p);
-    } catch {}
-  }, [p]);
-  useEffect(() => {
-    let last = performance.now(),
-      start = last,
+    const sc = createScene(canvas.current!, setI, (d) => live.current.patch(d));
+    scene.current = sc;
+    setGpu(sc.webgl);
+    let id = 0,
       frames = 0,
-      id = 0;
-    let previous = "";
+      was = performance.now(),
+      then = was;
     function tick(now: number) {
-      let t = clock.current;
-      if (playing) t += Math.min(0.3, (now - last) / 1000) * speed;
-      last = now;
-      if (t >= len) {
-        if (playing && repeat) t %= len;
-        else {
-          t = len;
-          if (playing) play(false);
+      const state = live.current;
+      let t = state.time;
+      if (state.playing) {
+        t += Math.min(0.1, (now - then) / 1000) * state.speed;
+        if (t >= state.duration) {
+          if (state.repeat) t %= state.duration;
+          else {
+            t = state.duration;
+            play(false);
+          }
         }
+        setTime(t);
       }
-      clock.current = t;
-      const surface = canvas.current!;
-      const frameKey = `${t} ${surface.clientWidth} ${surface.clientHeight}`;
-      if (!playing && frameKey === previous && now - start < 1500) {
-        id = requestAnimationFrame(tick);
-        return;
-      }
-      previous = frameKey;
-      const count = draw(surface, p, t, zoom, grid, quality);
-      if (head.current) head.current.style.left = `${(100 * t) / len}%`;
-      if (readout.current) readout.current.textContent = t.toFixed(2);
+      then = now;
+      const { q, count } = sc.frame(t);
+      const inv = q.clone().invert();
+      [
+        new Vector3(1, 0, 0),
+        new Vector3(0, 1, 0),
+        new Vector3(-0.62, 0, 1),
+      ].forEach((v, i) => {
+        const g = axis.current?.children[i];
+        if (!g) return;
+        v.applyQuaternion(inv);
+        const x = 39 + v.x * 27,
+          y = 38 - v.y * 27;
+        g.children[0].setAttribute("x2", String(x));
+        g.children[0].setAttribute("y2", String(y));
+        g.children[1].setAttribute("transform", `translate(${x},${y})`);
+      });
       frames++;
-      if (now - start > 500 && stats.current) {
-        stats.current.textContent = `${Math.round((frames * 1000) / (now - start))} FPS     •     ${count} частиц`;
-        start = now;
+      if (now - was > 600) {
+        setStats({ count, fps: Math.round((frames * 1000) / (now - was)) });
+        was = now;
         frames = 0;
       }
       id = requestAnimationFrame(tick);
     }
     id = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(id);
-  }, [p, playing, speed, zoom, grid, quality, repeat, len]);
+    return () => {
+      cancelAnimationFrame(id);
+      sc.dispose();
+    };
+  }, []);
   useEffect(() => {
-    function key(e: KeyboardEvent) {
+    try {
+      scene.current?.build(p);
+      localStorage.setItem(draft, JSON.stringify(p));
+    } catch (e) {
+      notify(String(e));
+    }
+    setTime((v) => Math.min(v, lengthOf(p)));
+  }, [p]);
+  useEffect(() => {
+    scene.current?.configure(l?.locked ? -1 : idx, tool, grid, local);
+  }, [idx, p, tool, grid, local, l]);
+  useEffect(() => {
+    function keypress(e: KeyboardEvent) {
       if (e.key === "Escape") {
-        close();
-        M("");
-        F(false);
-        return;
+        setM("");
+        toggleFull(false);
       }
-      if (
-        modal ||
-        /INPUT|SELECT|TEXTAREA/.test((e.target as HTMLElement).tagName)
-      )
+      if ((e.target as HTMLElement).matches("input,select,textarea") || dialog)
         return;
-      const ctrl = e.ctrlKey || e.metaKey;
-      if (ctrl && ["KeyS", "KeyZ", "KeyY", "KeyD", "KeyO"].includes(e.code)) {
-        e.preventDefault();
-        if (e.code === "KeyS") save();
-        else if (e.code === "KeyO") file.current?.click();
-        else if (e.code === "KeyD") {
-          if (l) add({ ...l, name: l.name + " 2" });
-        } else history(e.shiftKey || e.code === "KeyY");
+      if (e.ctrlKey || e.metaKey) {
+        const fn = (
+          {
+            z: () => history(!e.shiftKey),
+            y: () => history(false),
+            d: duplicate,
+            s: save,
+            o: () => input.current?.click(),
+          } as Record<string, () => void>
+        )[e.key.toLowerCase()];
+        if (fn) {
+          e.preventDefault();
+          fn();
+        }
       } else if (e.code === "Space") {
         e.preventDefault();
         toggle();
-      } else if (e.code === "Delete") remove();
-      else if (e.code === "Home") clock.current = 0;
+      } else if (e.key === "Delete") remove();
+      else if (e.key === "Home") seek(0);
     }
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
+    window.addEventListener("keydown", keypress);
+    return () => window.removeEventListener("keydown", keypress);
   });
-  function btn(
-    icon: ReactNode,
-    title: string,
-    action: (e: React.MouseEvent<HTMLButtonElement>) => void,
-    cls = "",
-    disabled = false,
-  ) {
-    return (
-      <button
-        title={title}
-        aria-label={title}
-        onClick={action}
-        className={cls}
-        disabled={disabled}
-      >
-        {icon}
-      </button>
-    );
-  }
-  const item = (
-      icon: ReactNode,
-      title: string,
-      fn: () => void,
-      disabled = false,
-    ) => (
-      <button
-        disabled={disabled}
-        key={title}
-        onClick={() => {
-          close();
-          fn();
-        }}
-      >
-        {icon}
-        {title}
-      </button>
-    ),
-    a = layers[popup.index],
-    i = popup.index;
-  const library = names
-    .map((name, j) => ({ name, j }))
-    .filter((x) => x.name.toLowerCase().includes(query.toLowerCase()))
-    .map(({ name, j }) => (
-      <button
-        key={j}
-        className={"tile " + (p.name === name ? "chosen" : "")}
-        title={name + " · " + lengthOf(preset(j)) + " с · " + descriptions[j]}
-        onClick={() => load(preset(j))}
-      >
-        <div
+  const act = (title: string, I: LucideIcon, fn: () => void) => (
+    <Button title={title} icon={I} action={fn}>
+      {title}
+    </Button>
+  );
+  const gallery = (
+    <div className="gallery">
+      {cards.map((v, i) => (
+        <button
+          key={v}
           style={{
-            backgroundPosition: `${(j % 5) * 25}% ${Math.floor((j % 25) / 5) * 25}%`,
-            filter: j === 25 ? "hue-rotate(90deg)" : "",
+            backgroundPosition: `${(i % 2) * 100}% ${Math.floor(i / 2) * 100}%`,
           }}
-        />
-        {name}
-      </button>
-    ));
+          onClick={() => load(example(i + 1))}
+        >
+          <span>{v}</span>
+        </button>
+      ))}
+    </div>
+  );
+  const layerActions = (
+    <div className="popup">
+      {act("Дублировать", Copy, duplicate)}
+      {act("Копировать параметры", Clipboard, () => {
+        copy(l);
+        setM("");
+      })}
+      {clip &&
+        !l?.locked &&
+        act("Вставить параметры", Clipboard, () =>
+          patch({ ...clip, name: l.name, parent: l.parent, locked: false }),
+        )}
+      {act("Удалить слой", Trash2, remove)}
+    </div>
+  );
+  const timeline = (
+    <div className="timeline">
+      <div className="transport">
+        <div className="timelineTitle">
+          <Clock3 />
+          Таймлайн
+        </div>
+        <div className="transportCenter">
+          <Button icon={SkipBack} title="В начало" action={() => seek(0)} />
+          <Button
+            icon={playing ? Pause : Play}
+            cls="play"
+            title={playing ? "Пауза" : "Пуск"}
+            action={toggle}
+          />
+          <Button icon={Square} title="Стоп" action={() => seek(0)} />
+          <Button
+            icon={SkipForward}
+            title="В конец"
+            action={() => seek(duration)}
+          />
+          <Button
+            icon={Repeat2}
+            title="Повтор"
+            active={repeat}
+            action={() => loop(!repeat)}
+          />
+          <div className="time">
+            <strong>{time.toFixed(2)}</strong> / {duration.toFixed(2)} с
+          </div>
+          <select value={speed} onChange={(e) => tempo(+e.target.value)}>
+            {[0.25, 0.5, 1, 1.5, 2].map((x) => (
+              <option key={x} value={x}>
+                {x}×
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="zoom">
+          <Button
+            title="Уменьшить шкалу"
+            icon={ZoomOut}
+            action={() => setZoom(Math.max(1, zoom - 0.5))}
+          />
+          <input
+            aria-label="Масштаб шкалы"
+            type="range"
+            min={1}
+            max={4}
+            step={0.5}
+            value={zoom}
+            onChange={(e) => setZoom(+e.target.value)}
+          />
+          <Button
+            title="Увеличить шкалу"
+            icon={ZoomIn}
+            action={() => setZoom(Math.min(4, zoom + 0.5))}
+          />
+        </div>
+      </div>
+      <div className="trackscroll">
+        <div
+          className="tracks"
+          style={{ width: `calc(${zoom * 100}% - ${zoom - 1} * var(--left))` }}
+        >
+          <div className="labels">
+            <div className="rulerName">
+              Слои <span>{p.layers.length}</span>
+            </div>
+            {p.layers.map((v, i) => {
+              const I = icon(v);
+              return (
+                <button
+                  key={i}
+                  onClick={() => setI(i)}
+                  className={idx === i ? "focus" : ""}
+                >
+                  <I style={{ color: v.color }} />
+                  {v.name}
+                </button>
+              );
+            })}
+          </div>
+          <div
+            className="bars"
+            onPointerDown={(e) => {
+              e.currentTarget.setPointerCapture(e.pointerId);
+              const r = e.currentTarget.getBoundingClientRect();
+              seek(((e.clientX - r.left) / r.width) * duration);
+            }}
+            onPointerMove={(e) => {
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                const r = e.currentTarget.getBoundingClientRect();
+                seek(((e.clientX - r.left) / r.width) * duration);
+              }
+            }}
+          >
+            <div className="ruler">
+              {Array.from({ length: 11 }, (_, i) => (
+                <span key={i}>{+((duration * i) / 10).toFixed(2)}с</span>
+              ))}
+            </div>
+            {p.layers.map((v, i) => (
+              <div key={i} className="lane" onPointerDown={() => setI(i)}>
+                <div
+                  style={{
+                    marginLeft: `${(100 * v.delay) / duration}%`,
+                    width: `${(100 * v.duration) / duration}%`,
+                    color: v.color,
+                    opacity: v.visible ? 1 : 0.2,
+                  }}
+                >
+                  <b />
+                  <b />
+                </div>
+              </div>
+            ))}
+            <div
+              className="needle"
+              style={{ left: `${(100 * time) / duration}%` }}
+            />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
   return (
     <main
-      className={full ? "full" : ""}
+      className={(full ? "full " : "") + mobile}
       onPointerDown={(e) => {
-        if (!(e.target as HTMLElement).closest(".popup")) close();
-        group.current = false;
-        gesturing.current = !!(e.target as HTMLElement).closest(
-          "input[type=range],.curve,canvas",
-        );
-      }}
-      onPointerUp={() => {
-        group.current = false;
-        gesturing.current = false;
+        if (
+          menu &&
+          !dialog &&
+          !(e.target as HTMLElement).closest(".anchor,.popup")
+        )
+          setM("");
       }}
     >
       <header>
-        <strong>
-          <svg viewBox="0 0 36 36" width="34" height="34">
-            <path fill="#9669ff" d="M18 1 35 31 25 26 18 13 10 27 1 31Z" />
-            <path fill="#c4adff" d="M18 18 24 29 18 34 12 29Z" />
+        <div className="brand">
+          <svg viewBox="0 0 36 34">
+            <path
+              fill="#57edd1"
+              d="M18 1 1 32h7L18 13l6 11h-9l-3 6h15l1 2h7z"
+            />
+            <path fill="#1a9a98" d="M15 24h9l3 6H12z" />
           </svg>
-          Aether <b>VFX</b>
-        </strong>
-        <button onClick={(e) => menu("file", e)}>
-          Проект <ChevronDown />
-        </button>
-        <em />
-        {btn(
-          <Undo2 />,
-          "Отменить · Ctrl+Z",
-          () => history(),
-          "muted",
-          !past.current.length,
-        )}
-        {btn(
-          <Redo2 />,
-          "Повторить · Ctrl+Y",
-          () => history(true),
-          "muted",
-          !future.current.length,
-        )}
-        <button
-          className="project"
-          onClick={() => dialog("Название проекта", p.name)}
-        >
+          Aether <strong>VFX</strong>
+        </div>
+        <div className="anchor">
+          <button className="projectBtn" onClick={() => popup("project")}>
+            <FolderOpen />
+            Проект
+            <ChevronDown />
+          </button>
+          {menu === "project" && (
+            <div className="popup">
+              {act("Новый проект", FilePlus2, () => setM("new"))}
+              {act("Мои проекты", FolderOpen, () => setM("saved"))}
+              {act("Импорт JSON", Upload, () => {
+                input.current?.click();
+                setM("");
+              })}
+              {act("Библиотека", Library, () => setM("library"))}
+              {act("Настройки", Settings2, () => setM("settings"))}
+            </div>
+          )}
+        </div>
+        <input
+          ref={input}
+          hidden
+          type="file"
+          accept=".json"
+          onChange={async (e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (f)
+              try {
+                load(parse(await f.text()));
+              } catch (e) {
+                notify(String(e));
+              }
+          }}
+        />
+        <div className="separator" />
+        <button className="title" onClick={() => setM("rename")}>
           {p.name}
           <Pencil />
         </button>
-        {btn(<CircleHelp />, "Справка и установка", () => M("Справка"), "help")}
-        <em />
-        {btn(
-          <>
-            <Save />
-            Сохранить
-          </>,
-          "Сохранить в браузере · Ctrl+S",
-          save,
-          "outline",
-        )}
-        {btn(
-          <>
-            <Download />
+        <div className="spacer" />
+        <div className="history">
+          <Button
+            title="Отменить (Ctrl+Z)"
+            icon={Undo2}
+            disabled={!undo.current.length}
+            action={() => history()}
+          />
+          <Button
+            title="Повторить (Ctrl+Y)"
+            icon={Redo2}
+            disabled={!redo.current.length}
+            action={() => history(false)}
+          />
+        </div>
+        <div className="separator" />
+        <Button cls="save" title="Сохранить" icon={Save} action={save}>
+          <span>Сохранить</span>
+        </Button>
+        <div className="anchor">
+          <Button
+            cls="primary"
+            title="Экспорт"
+            icon={ArrowDownToLine}
+            action={() => popup("export")}
+          >
             Экспорт
             <ChevronDown />
-          </>,
-          "Экспорт",
-          (e) => menu("export", e),
-          "primary",
-        )}
+          </Button>
+          {menu === "export" && (
+            <div className="popup right">
+              {act("Studio · JSON", FileJson, () => exportFile())}
+              {act("Снимок PNG", Camera, () => exportFile(true))}
+              <a href="./Aether-source.zip" download>
+                <Download />
+                Исходники + Studio
+              </a>
+            </div>
+          )}
+        </div>
       </header>
+      <nav>
+        {["Слои", "Сцена", "Инспектор"].map((v, i) => (
+          <button
+            key={v}
+            className={
+              mobile === ["layers", "scene", "inspector"][i] ? "active" : ""
+            }
+            onClick={() => setMobile(["layers", "scene", "inspector"][i])}
+          >
+            {v}
+          </button>
+        ))}
+      </nav>
       <aside className="left">
-        <div className="heading">
+        <div className="panelTitle">
           <Layers3 />
-          Слои <small>{layers.length}</small>
-          <i />
-          {btn(<Plus />, "Новый слой", (e) => menu("add", e))}
-        </div>
-        <div className="tree scroll">
-          <button className="root" onClick={() => D(!fold)}>
-            {fold ? <ChevronRight /> : <ChevronDown />}
-            <Box />
-            <b>{p.name}</b>
-          </button>
-          {!fold &&
-            layers.map((v, j) => {
-              const Icon = icons[v.kind];
-              return (
-                <div
-                  key={j}
-                  draggable
-                  onDragStart={() => (moving.current = j)}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={() => move(moving.current, j)}
-                  className={
-                    "layer " +
-                    (sel === j ? "selected " : "") +
-                    (v.visible ? "" : "hiddenLayer")
-                  }
-                  onClick={() => S(j)}
-                  onDoubleClick={() => {
-                    S(j);
-                    dialog("Название слоя", v.name);
-                  }}
-                  onContextMenu={(e) => {
-                    S(j);
-                    menu("layer", e, j);
-                  }}
-                >
-                  <Icon color={v.color} />
-                  <span>{v.name}</span>
-                  {btn(v.visible ? <Eye /> : <EyeOff />, "Видимость", (e) => {
-                    e.stopPropagation();
-                    update({ visible: !v.visible }, j);
-                  })}
-                  {btn(
-                    v.locked ? <LockKeyhole /> : <LockKeyholeOpen />,
-                    "Блокировка",
-                    (e) => {
-                      e.stopPropagation();
-                      update({ locked: !v.locked }, j);
-                    },
-                  )}
-                </div>
-              );
-            })}
-          <button className="add" onClick={(e) => menu("add", e)}>
-            <Plus />
-            Добавить слой
-          </button>
-        </div>
-        <div className="heading presets">
-          <Library />
-          Пресеты
-          <i />
-          {btn(<Search />, "Поиск", () => {
-            H(!search);
-            U("");
-          })}
-          {btn(<Maximize />, "Вся библиотека", () => M("Библиотека пресетов"))}
-        </div>
-        {search && (
-          <input
-            className="search"
-            placeholder="Поиск пресета"
-            value={query}
-            autoFocus
-            onChange={(e) => U(e.target.value)}
+          Слои<span className="badge">{p.layers.length}</span>
+          <div className="spacer" />
+          <Button
+            icon={Plus}
+            title="Добавить слой"
+            cls="add"
+            action={() => setM("add")}
           />
-        )}
-        <div className="tiles scroll">
-          {library.length ? library : <p>Ничего не найдено</p>}
+        </div>
+        <div className="layerList">
+          {p.layers.map((v, i) => {
+            const I = icon(v);
+            return (
+              <div
+                draggable
+                onDragStart={() => (drag.current = i)}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={() => move(i)}
+                className={
+                  "layer " +
+                  (i === idx ? "chosen " : "") +
+                  (!v.visible ? "hiddenLayer" : "")
+                }
+                key={i}
+                onClick={() => setI(i)}
+                onDoubleClick={() => {
+                  setMobile("inspector");
+                  name.current?.select();
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setI(i);
+                  setM("context");
+                }}
+              >
+                <GripVertical />
+                <I style={{ color: v.color }} />
+                <span title={v.name}>
+                  {v.parent ? "↳ " : ""}
+                  {v.name}
+                </span>
+                <Button
+                  title={v.visible ? "Скрыть" : "Показать"}
+                  icon={v.visible ? Eye : EyeOff}
+                  action={() => patch({ visible: !v.visible }, i)}
+                />
+                <Button
+                  title={v.locked ? "Разблокировать" : "Блокировать"}
+                  icon={v.locked ? Lock : LockOpen}
+                  active={v.locked}
+                  action={() => patch({ locked: !v.locked }, i)}
+                />
+                {menu === "context" && idx === i && layerActions}
+              </div>
+            );
+          })}
+          {!l && (
+            <button className="empty" onClick={() => setM("add")}>
+              <Plus />
+              Добавить слой
+            </button>
+          )}
+        </div>
+        <div className="presets">
+          <div className="panelTitle">
+            <Grid2X2 />
+            Пресеты
+            <div className="spacer" />
+            <button onClick={() => setM("library")}>
+              Все <ChevronRight />
+            </button>
+          </div>
+          {gallery}
         </div>
       </aside>
-      <article>
-        <div className="stage">
-          <canvas
-            ref={canvas}
-            style={{ cursor: ["default", "move", "grab", "nwse-resize"][tool] }}
-            onWheel={(e) => Z(clamp(zoom - e.deltaY * 0.001, 0.3, 3))}
-            onPointerDown={(e) => {
-              if (l && tool) {
-                e.currentTarget.setPointerCapture(e.pointerId);
-                drag.current = { x: e.clientX, y: e.clientY, l };
-              }
-            }}
-            onPointerUp={() => (drag.current = null)}
-            onPointerMove={(e) => {
-              const g = drag.current;
-              if (!g || !e.buttons) return;
-              const x = e.clientX - g.x,
-                y = e.clientY - g.y,
-                r =
-                  Math.min(
-                    e.currentTarget.clientHeight * 0.252,
-                    e.currentTarget.clientWidth * 0.225,
-                  ) * zoom;
-              update(
-                tool === 1
-                  ? {
-                      x: +clamp(g.l.x + x / r, -4, 4).toFixed(2),
-                      y: +clamp(g.l.y - y / r, -4, 4).toFixed(2),
-                    }
-                  : tool === 2
-                    ? { rotation: Math.round(g.l.rotation + x + 720) % 360 }
-                    : {
-                        size: +clamp(g.l.size + (x - y) / 120, 0.05, 3).toFixed(
-                          2,
-                        ),
-                      },
-              );
-            }}
+      <div className="viewport">
+        <canvas ref={canvas} />
+        <div className="topLeft anchor">
+          <button className="glass" onClick={() => popup("views")}>
+            <Box />
+            {view}
+            <ChevronDown />
+          </button>
+          {menu === "views" && (
+            <div className="popup">
+              {views.map((v) =>
+                act(v, view === v ? Check : Box, () => chooseView(v)),
+              )}
+            </div>
+          )}
+        </div>
+        <div className="topRight glass">
+          <Button
+            title="Сетка"
+            active={grid}
+            icon={Grid3x3}
+            action={() => toggleGrid(!grid)}
           />
-          <div className="bar tools">
-            {[MousePointer2, Move, RotateCw, Scaling].map((Icon, j) => (
-              <button
-                key={j}
-                className={tool === j ? "on" : ""}
-                title={
-                  ["Указатель", "Перемещение", "Поворот", "Масштаб слоя"][j]
-                }
-                onClick={() => T(j)}
-              >
-                <Icon />
-              </button>
-            ))}
-          </div>
-          <div className="bar view">
-            {btn(<Grid2x2 />, "Сетка", () => G(!grid), grid ? "tint" : "")}
-            {btn(<Settings2 />, "Качество предпросмотра", (e) =>
-              menu("quality", e),
-            )}
-            {btn(
-              full ? <Minimize /> : <Maximize />,
-              "Во весь экран · Esc",
-              () => F(!full),
-            )}
-          </div>
-          <svg className="axis" viewBox="0 0 76 76">
-            {[
-              ["#58d69c", 34, 14, "Y"],
-              ["#fa6576", 63, 51, "X"],
-              ["#608afa", 13, 59, "Z"],
-            ].map(([color, x, y, label]) => (
-              <g key={label} fill={String(color)}>
-                <line
-                  x1="34"
-                  y1="43"
-                  x2={x}
-                  y2={y}
-                  stroke={String(color)}
-                  strokeWidth="2"
-                />
-                <circle cx={x} cy={y} r="8" />
-                <text
-                  x={x}
-                  y={+y + 3.5}
-                  fontSize="10"
-                  fontWeight="bold"
-                  fill="#131421"
-                  textAnchor="middle"
-                >
-                  {label}
+          <Button
+            title="Сбросить камеру"
+            icon={Focus}
+            action={() => chooseView(views[0])}
+          />
+          <Button
+            title="Развернуть (Esc)"
+            icon={full ? Minimize : Maximize}
+            action={() => toggleFull(!full)}
+          />
+        </div>
+        <div className="toolbox glass">
+          {tools.map(([v, I, t]) => (
+            <Button
+              key={v}
+              title={t}
+              icon={I}
+              active={tool === v}
+              disabled={!gpu && !["select", "pan"].includes(v)}
+              action={() => setTool(v)}
+            />
+          ))}
+          <hr />
+          <Button
+            title={local ? "Локальные оси" : "Мировые оси"}
+            icon={Globe}
+            active={local}
+            action={() => toggleLocal(!local)}
+          />
+        </div>
+        <svg className="axes" ref={axis} viewBox="0 0 80 80">
+          {["#ff697b", "#6dd99a", "#609aff"].map((color, i) => (
+            <g key={color} onClick={() => chooseView(views[[3, 2, 1][i]])}>
+              <line x1="39" y1="38" stroke={color} strokeWidth={2} />
+              <g>
+                <circle r={9} fill={color} />
+                <text y="3.5" textAnchor="middle">
+                  {"XYZ"[i]}
                 </text>
               </g>
-            ))}
-            <circle cx="34" cy="43" r="4" fill="white" />
-          </svg>
-          <button className="bar zoom" onClick={(e) => menu("zoom", e)}>
-            {Math.round(zoom * 100)}% <ChevronDown />
-          </button>
-          {!layers.length && (
-            <button className="empty primary" onClick={(e) => menu("add", e)}>
-              <Plus />
-              Добавить первый слой
-            </button>
-          )}
+            </g>
+          ))}
+          <circle cx="39" cy="38" r="4" fill="#ced6e4" />
+        </svg>
+        <div className="sceneInfo">
+          <span>
+            <b /> {gpu ? "3D" : "CPU"}{" "}
+          </span>
+          {stats.fps} FPS
         </div>
-        <div className={"timeline " + (wide ? "tall" : "")}>
-          <div className="transport">
-            <button title="Размер таймлайна" onClick={() => L(!wide)}>
-              <Clock3 />
-              Таймлайн
-            </button>
-            <div>
-              {btn(<SkipBack />, "В начало", () => (clock.current = 0))}
-              {btn(
-                playing ? (
-                  <Pause fill="currentColor" />
-                ) : (
-                  <Play fill="currentColor" />
-                ),
-                "Пуск / Пауза · Пробел",
-                toggle,
-                "primary play",
-              )}
-              {btn(<SkipForward />, "В конец", () => {
-                play(false);
-                clock.current = len;
-              })}
-              {btn(
-                <Repeat2 />,
-                "Повтор",
-                () => R(!repeat),
-                repeat ? "tint" : "",
-              )}
-              <button onClick={(e) => menu("speed", e)}>
-                {speed}× <ChevronDown />
-              </button>
+        <div className="sceneCount">
+          <Sparkles />
+          {stats.count.toLocaleString("ru")} частиц
+        </div>
+      </div>
+      <aside className="rightPanel">
+        <div className="panelTitle">
+          <SlidersHorizontal />
+          Инспектор
+          <div className="spacer" />
+          <Button
+            icon={Settings2}
+            title="Настройки проекта"
+            action={() => setM("settings")}
+          />
+        </div>
+        {l && (
+          <div className="selection">
+            <div style={{ color: l.color, backgroundColor: l.color + "18" }}>
+              {(() => {
+                const I = icon(l);
+                return <I />;
+              })()}
             </div>
-            <div className="time">
-              <span ref={readout} /> / {len.toFixed(2)} с
+            <div className="layerName">
+              <input
+                aria-label="Название слоя"
+                ref={name}
+                value={l.name}
+                disabled={l.locked}
+                onChange={(e) => patch({ name: e.target.value })}
+              />
+              <small>{types[l.kind]}</small>
+            </div>
+            <Button title="Дублировать" icon={Copy} action={duplicate} />
+            <Button
+              title="Удалить"
+              icon={Trash2}
+              disabled={l.locked}
+              action={remove}
+            />
+            <div className="anchor">
+              <Button
+                title="Действия"
+                icon={Ellipsis}
+                action={() => popup("actions")}
+              />
+              {menu === "actions" && layerActions}
             </div>
           </div>
-          <div className="tracks scroll">
-            <div className="labels">
-              <div />
-              {layers.map((v, j) => (
-                <button key={j} onClick={() => S(j)}>
-                  <u style={{ background: v.color }} />
-                  {v.name}
-                </button>
-              ))}
-            </div>
-            <div
-              className="lanes"
-              onPointerDown={(e) => {
-                e.currentTarget.setPointerCapture(e.pointerId);
-                clock.current =
-                  clamp(
-                    (e.clientX - e.currentTarget.getBoundingClientRect().left) /
-                      e.currentTarget.clientWidth,
-                    0,
-                    1,
-                  ) * len;
-                play(false);
-              }}
-              onPointerMove={(e) => {
-                if (e.buttons)
-                  clock.current =
-                    clamp(
-                      (e.clientX -
-                        e.currentTarget.getBoundingClientRect().left) /
-                        e.currentTarget.clientWidth,
-                      0,
-                      1,
-                    ) * len;
-              }}
-            >
-              <div className="ticks">
-                {Array.from({ length: 6 }, (_, j) => (
-                  <span key={j}>{+((j * len) / 5).toFixed(2)}с</span>
-                ))}
-              </div>
-              {layers.map((v, j) => (
-                <div className="lane" key={j} onClick={() => S(j)}>
-                  <div
-                    style={{
-                      marginLeft: (v.delay / len) * 100 + "%",
-                      width: (v.duration / len) * 100 + "%",
-                      background: v.color + (v.visible ? "66" : "17"),
-                      borderColor: v.color + "ba",
-                    }}
-                  />
-                </div>
-              ))}
-              <div ref={head} className="head" />
-            </div>
-          </div>
-        </div>
-      </article>
-      <Inspector l={l} update={update} menu={(e) => menu("layer", e)} />
-      <footer>
-        <u />
-        Веб-превью
-        <em />
-        <span>HS2 Studio NEO V2</span>
-        <i />
-        {layers.reduce((s, a) => s + a.rate * a.life, 0) > 4000 && (
-          <strong>Высокая нагрузка</strong>
         )}
-        <Activity />
-        <span ref={stats} />
-        <em />
-        Aether VFX 1.0
+        <Inspector p={p} index={idx} patch={patch} notify={notify} />
+      </aside>
+      {timeline}
+      <footer>
+        <span>
+          <b />
+          Готово
+        </span>
+        <div className="separator" /> {p.layers.length} слоёв
+        <div className="separator" />
+        <Activity /> {stats.count.toLocaleString("ru")} частиц
+        <div className="spacer" />
+        HS2 Studio NEO V2 <div className="separator" /> Aether VFX 2.0
       </footer>
-      {popup.name && (
-        <div className="popup" style={{ left: popup.x, top: popup.y }}>
-          {popup.name === "file" ? (
-            <>
-              {item(<FilePlus />, "Новый проект", () =>
-                dialog("Новый проект", "Новый эффект"),
-              )}
-              {item(<FolderOpen />, "Открыть файл", () =>
-                file.current?.click(),
-              )}
-              {item(<Library />, "Мои проекты", () => M("Мои проекты"))}
-              {item(<Save />, "Сохранить", save)}
-              {item(<Pencil />, "Переименовать", () =>
-                dialog("Название проекта", p.name),
-              )}
-              {item(<CircleHelp />, "Справка", () => M("Справка"))}
-            </>
-          ) : popup.name === "export" ? (
-            <>
-              {item(<FileJson />, "Проект HS2 · JSON", exportJSON)}
-              {item(<ImageDown />, "Кадр · PNG", () =>
-                download(canvas.current!.toDataURL(), p.name + ".png"),
-              )}
-              {item(<Download />, "Исходники и сборка", () =>
-                download("./Aether.zip", "Aether.zip"),
-              )}
-            </>
-          ) : popup.name === "add" ? (
-            types.map((n, j) => {
-              const Icon = icons[j];
-              return item(<Icon />, n, () => add(layer(j)));
-            })
-          ) : popup.name === "layer" && a ? (
-            <>
-              {item(
-                <Pencil />,
-                "Переименовать",
-                () => dialog("Название слоя", a.name),
-                a.locked,
-              )}
-              {item(<Copy />, "Дублировать", () =>
-                add({ ...a, name: a.name + " 2" }),
-              )}
-              {item(<Settings2 />, "Копировать настройки", () => {
-                clip.current = a;
-                toast("Настройки скопированы");
-              })}
-              {item(
-                <ClipboardPaste />,
-                "Вставить настройки",
-                () =>
-                  update({ ...clip.current!, name: a.name, locked: false }, i),
-                !clip.current || a.locked,
-              )}
-              {item(<ArrowUp />, "Выше", () => move(i, i - 1), !i)}
-              {item(
-                <ArrowDown />,
-                "Ниже",
-                () => move(i, i + 1),
-                i === layers.length - 1,
-              )}
-              {item(
-                <RefreshCcw />,
-                "Синхронизировать",
-                () => update({ delay: 0, duration: len }),
-                a.locked,
-              )}
-              {item(<Trash2 />, "Удалить", () => remove(i), a.locked)}
-            </>
-          ) : popup.name === "quality" ? (
-            [1, 2].map((q) =>
-              item(
-                q === quality ? <Check /> : null,
-                q === 1 ? "Экономный" : "Высокий",
-                () => Q(q),
-              ),
-            )
-          ) : (
-            (popup.name === "zoom"
-              ? [0.5, 0.75, 1, 1.25, 1.5, 2]
-              : [0.25, 0.5, 1, 1.5, 2]
-            ).map((n) =>
-              item(null, popup.name === "zoom" ? `${n * 100}%` : n + "×", () =>
-                popup.name === "zoom" ? Z(n) : V(n),
-              ),
-            )
-          )}
-        </div>
-      )}
-      <input
-        type="file"
-        hidden
-        accept=".json"
-        ref={file}
-        onChange={async (e) => {
-          const f = e.target.files?.[0];
-          e.target.value = "";
-          if (f)
-            try {
-              load(parse(await f.text()));
-            } catch {
-              toast("Не удалось открыть JSON версии 1");
-            }
-        }}
-      />
-      {modal && (
+      {dialog && (
         <div
           className="overlay"
           onMouseDown={(e) => {
-            if (e.target === e.currentTarget) M("");
+            if (e.target === e.currentTarget) setM("");
           }}
         >
-          <div className={"dialog " + (modal.startsWith("Биб") ? "big" : "")}>
-            <div className="heading">
-              {modal}
-              <i />
-              {btn(<X />, "Закрыть", () => M(""))}
+          <div className="modal">
+            <div className="panelTitle">
+              {
+                (
+                  {
+                    new: "Новый проект",
+                    rename: "Имя проекта",
+                    saved: "Мои проекты",
+                    library: "Библиотека пресетов",
+                    settings: "Настройки проекта",
+                    add: "Добавить слой",
+                  } as Record<string, string>
+                )[menu]
+              }
+              <div className="spacer" />
+              <Button title="Закрыть" action={() => setM("")} icon={X} />
             </div>
-            {modal === "Справка" ? (
-              <>
-                <p>
-                  Создайте проект в меню «Проект» или откройте пресет. Правый
-                  клик по слою — действия. Выберите инструмент слева вверху и
-                  тяните на холсте. Колесо — масштаб, пробел — пауза, Home — в
-                  начало, Ctrl+Z / Y — история.
-                </p>
-                <p>
-                  Сохранение работает в этом браузере. Для переноса используйте
-                  «Экспорт → Проект HS2». Превью — стилизация, не Unity. Для
-                  Studio требуется локальная сборка экспериментального плагина.
-                  Инструкция и тесты — в архиве.
-                </p>
-                <a href="./Aether.zip" download>
-                  Скачать проект, плагин в исходниках и руководство
-                </a>
-              </>
-            ) : modal === "Мои проекты" ? (
-              <div className="saved">
-                {Object.keys(localStorage)
-                  .filter((k) => k.startsWith("Aether:"))
-                  .map((k) => (
-                    <button
-                      key={k}
-                      onClick={() => load(parse(localStorage[k]))}
-                    >
-                      <Box />
-                      {k.slice(7)}
-                    </button>
-                  ))}
-                <p>Здесь отображаются сохранения этого браузера.</p>
-              </div>
-            ) : modal.startsWith("Биб") ? (
-              <div className="tiles">{library}</div>
-            ) : (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!text.trim()) return;
-                  if (modal === "Новый проект")
-                    load({ version: 1, name: text, layers: [] });
-                  else if (modal === "Название слоя") update({ name: text });
-                  else commit({ ...p, name: text });
-                  M("");
-                }}
-              >
-                <input
-                  autoFocus
-                  onFocus={(e) => e.target.select()}
-                  value={text}
-                  onChange={(e) => A(e.target.value)}
-                  maxLength={60}
-                />
-                <button className="primary">Готово</button>
-              </form>
-            )}
+            <div className="modalBody">
+              {menu === "add" && (
+                <div className="choices">
+                  {[10, 11, 0, 4, 1, 2, 3, 5, 6, 7, 8, 9].map((k) => {
+                    const v = layer(
+                      k,
+                      types[k],
+                      "#4cebd6",
+                      k === 11 ? { size: 0.08, segments: 12 } : {},
+                    );
+                    return (
+                      <Button
+                        key={k}
+                        icon={icon(v)}
+                        title={types[k]}
+                        action={() => append(v)}
+                      >
+                        {types[k]}
+                      </Button>
+                    );
+                  })}
+                </div>
+              )}
+              {menu === "library" && (
+                <>
+                  {gallery}
+                  <div className="choices">
+                    {act("Эфирное ядро", Orbit, () => load(example()))}
+                    {names.map((n, i) => (
+                      <Button
+                        key={i}
+                        icon={Sparkles}
+                        title={n}
+                        action={() => load(preset(i))}
+                      >
+                        {n}
+                      </Button>
+                    ))}
+                  </div>
+                </>
+              )}
+              {menu === "saved" && (
+                <>
+                  {!Object.keys(localStorage).some((k) =>
+                    k.startsWith(saved),
+                  ) && <p>Здесь появятся сохранённые проекты.</p>}
+                  {Object.keys(localStorage)
+                    .filter((k) => k.startsWith(saved))
+                    .map((k) => (
+                      <div className="row" key={k}>
+                        {act(k.slice(saved.length), FolderOpen, () =>
+                          load(parse(localStorage.getItem(k)!)),
+                        )}
+                        <div className="spacer" />
+                        <Button
+                          title="Удалить сохранение"
+                          icon={Trash2}
+                          action={() => {
+                            localStorage.removeItem(k);
+                            setM("");
+                          }}
+                        />
+                      </div>
+                    ))}
+                </>
+              )}
+              {["new", "rename", "settings"].includes(menu) && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const data = new FormData(e.currentTarget),
+                      n = String(data.get("name")).trim();
+                    if (!n) return;
+                    if (menu === "new") load(project(n));
+                    else
+                      commit({
+                        ...p,
+                        name: n,
+                        quality: Number(data.get("quality") ?? p.quality),
+                        author: String(data.get("author") ?? p.author),
+                      });
+                  }}
+                >
+                  <label>
+                    Название
+                    <input
+                      name="name"
+                      autoFocus
+                      required
+                      maxLength={80}
+                      defaultValue={menu === "new" ? "Новый эффект" : p.name}
+                    />
+                  </label>
+                  {menu === "settings" && (
+                    <>
+                      <label>
+                        Автор
+                        <input name="author" defaultValue={p.author} />
+                      </label>
+                      <label>
+                        Лимит частиц
+                        <select name="quality" defaultValue={p.quality}>
+                          {[2000, 6000, 12000].map((v, i) => (
+                            <option key={v} value={i}>
+                              {v}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </>
+                  )}
+                  <button className="primary">
+                    {menu === "new" ? "Создать" : "Применить"}
+                  </button>
+                </form>
+              )}
+            </div>
           </div>
         </div>
       )}
-      {notice && <div className="toast">{notice}</div>}
+      {msg && <div className="toast">{msg}</div>}
     </main>
   );
 }
-export default App;

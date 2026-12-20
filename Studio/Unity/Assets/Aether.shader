@@ -1,5 +1,9 @@
 Shader "Aether/Particle" {
  Properties {
+  _TintColor("Tint",Color)=(1,1,1,1)
+  _Clock("Clock",Float)=0
+  _Noise("Noise",Float)=0
+  _Fresnel("Fresnel",Float)=0
   _MainTex("Sprite",2D)="white"{}
   [Enum(UnityEngine.Rendering.BlendMode)] _Dst("Destination",Float)=1
   _Scroll("Scroll XY",Vector)=(0,0,0,0)
@@ -16,16 +20,17 @@ Shader "Aether/Particle" {
    #pragma vertex vert
    #pragma fragment frag
    #include "UnityCG.cginc"
-   sampler2D _MainTex;float4 _Scroll;float _Spin,_Pulse,_Dissolve;
-   struct V {float4 pos:SV_POSITION;fixed4 color:COLOR;float2 uv:TEXCOORD0;};
-   V vert(appdata_full v){V o;o.pos=UnityObjectToClipPos(v.vertex);o.color=v.color;o.uv=v.texcoord.xy;return o;}
+   float4 _TintColor;float _Clock,_Noise,_Fresnel;sampler2D _MainTex;float4 _Scroll;float _Spin,_Pulse,_Dissolve;
+   struct V {float4 pos:SV_POSITION;fixed4 color:COLOR;float2 uv:TEXCOORD0;float edge:TEXCOORD1;};
+   V vert(appdata_full v){V o;o.pos=UnityObjectToClipPos(v.vertex);o.color=v.color*_TintColor;o.edge=pow(saturate(1-abs(dot(UnityObjectToWorldNormal(v.normal),normalize(WorldSpaceViewDir(v.vertex))))),3);o.uv=v.texcoord.xy;return o;}
    fixed4 frag(V i):SV_Target{
-    float s,c;sincos(_Time.y*_Spin,s,c);
-    float2 uv=mul(float2x2(c,-s,s,c),i.uv-.5)+.5+_Scroll.xy*_Time.y;
+    float s,c;sincos(_Clock*_Spin,s,c);
+    float2 uv=mul(float2x2(c,-s,s,c),i.uv-.5)+.5+_Scroll.xy*_Clock;
+    uv+=_Noise*0.025*sin(uv.yx*27+_Clock*2);
     fixed4 tex=tex2D(_MainTex,uv);
     float n=frac(sin(dot(floor(uv*64),float2(12.9898,78.233)))*43758.5453);
     clip(n-_Dissolve);
-    fixed4 color=tex*i.color;color.rgb*=1+_Pulse*sin(_Time.y*5);return color;
+    fixed4 color=tex*i.color;color.rgb*=1+_Fresnel*i.edge+_Pulse*sin(_Clock*5);return color;
    }
    ENDCG
   }

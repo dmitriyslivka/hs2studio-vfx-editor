@@ -9,6 +9,10 @@ function FindPlugin([string]$pattern){
 }
 $api=FindPlugin '^HS2_?API\.dll$'
 $ext=FindPlugin '^HS2_?ExtensibleSaveFormat\.dll$'
+$bep=[Reflection.AssemblyName]::GetAssemblyName("$Game\BepInEx\core\BepInEx.dll")
+if($bep.Version.Major -ne 5){throw 'Expected BepInEx 5'}
+foreach($dll in @($api,$ext)){Write-Host ([Reflection.AssemblyName]::GetAssemblyName($dll).FullName)}
+if(!(Test-Path "${env:ProgramFiles(x86)}\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.7.2\mscorlib.dll")){throw 'Install .NET Framework 4.7.2 Developer Pack'}
 $stream=[IO.File]::OpenRead("$Game\StudioNEOV2_Data\globalgamemanagers")
 try{$buf=New-Object byte[] 4096;[void]$stream.Read($buf,0,$buf.Length)}finally{$stream.Dispose()}
 $ver=[regex]::Match([Text.Encoding]::ASCII.GetString($buf),'2018\.4\.\d+[fp]\d+').Value
@@ -21,6 +25,8 @@ $out=Join-Path $PSScriptRoot 'release\BepInEx\plugins\Aether'
 New-Item $out -ItemType Directory -Force | Out-Null
 Copy-Item bin\Release\net472\HS2_Aether.dll $out -Force
 Copy-Item ..\public\core.jpg $out -Force
+New-Item "$out\Assets" -ItemType Directory -Force | Out-Null
+Copy-Item ..\public\plasma.jpg "$out\Assets" -Force
 Copy-Item Projects $out -Recurse -Force
 if(Test-Path "$out\aetherfx"){Remove-Item "$out\aetherfx"}
 if($UnityEditor){

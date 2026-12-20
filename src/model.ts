@@ -41,8 +41,18 @@ export const types = [
   "Дым",
   "Луч",
   "Знак",
+  "Геометрия",
+  "Меш-частицы",
 ];
-export const shapes = ["Сфера", "Полусфера", "Конус", "Куб", "Круг", "Линия"];
+export const shapes = [
+  "Сфера",
+  "Полусфера",
+  "Конус",
+  "Куб",
+  "Круг",
+  "Линия",
+  "Меш",
+];
 export const colors =
   "a168ff ff872c 32deff 934dff 589aff 35ffd3 813bd8 ffc95d ff64ba 71fd7c ffb945 55aaff 9d56ff b5c0d3 83eaff 378aff 9bff73 d89045 ffdb86 ff4cad ff7632 ff429a 4aaaff ff4735 ffb64a 36ffdb".split(
     " ",
@@ -103,11 +113,52 @@ export function layer(
     limit: 0,
     speedColor: false,
     speedSize: false,
+    meshType: 0,
+    segments: 64,
+    parent: 0,
+    trigger: 0,
+    rx: 0,
+    ry: 0,
+    rz: 0,
+    sx: 1,
+    sy: 1,
+    sz: 1,
+    px: 1,
+    py: 1,
+    pz: 1,
+    vz: 0,
+    width: 0.05,
+    height: 2,
+    turns: 3,
+    ax: 1,
+    ay: -0.5,
+    az: 1,
+    bx: -1,
+    by: 0.5,
+    bz: -1,
+    pull: 0,
+    tx: 0,
+    ty: 0,
+    tz: 0,
+    pulse: 0,
+    scrollX: 0,
+    scrollY: 0,
+    fresnel: 0,
+    shaderNoise: 0,
+    meshFile: "",
+    image: "",
+    animateSize: false,
     ...extra,
   };
 }
 export type Layer = ReturnType<typeof layer>;
-export type Project = { version: number; name: string; layers: Layer[] };
+export type Project = {
+  version: number;
+  quality: number;
+  author: string;
+  name: string;
+  layers: Layer[];
+};
 export function preset(i: number): Project {
   const c = "#" + colors[i],
     loop = ![18, 19, 20, 23].includes(i),
@@ -260,18 +311,29 @@ export function preset(i: number): Project {
     );
   }
   for (const a of layers) a.duration = +(duration - a.delay).toFixed(2);
-  return { version: 1, name: names[i], layers };
+  return { version: 2, quality: 2, author: "", name: names[i], layers };
 }
 export function parse(raw: string): Project {
+  if (raw.length > 512000) throw Error("Размер JSON");
   const p = JSON.parse(raw);
   if (
-    p.version !== 1 ||
+    ![1, 2].includes(p.version) ||
     typeof p.name !== "string" ||
     !Array.isArray(p.layers) ||
     p.layers.length > 32
   )
     throw Error("Неверная версия или структура проекта");
+  if (p.version === 1) {
+    p.version = 2;
+    p.quality = 2;
+    p.author = "";
+    p.layers = p.layers.map((l: Layer) => ({ ...layer(), ...l }));
+  }
+  if (![0, 1, 2].includes(p.quality)) throw Error("Качество");
+  let i = 0;
   for (const l of p.layers) {
+    l.meshFile ??= "";
+    l.image ??= "";
     for (const [k, v] of Object.entries(layer()))
       if (
         typeof l[k] !== typeof v ||
@@ -280,6 +342,36 @@ export function parse(raw: string): Project {
       )
         throw Error("Ошибка параметра " + k);
     if (
+      ![
+        l.segments,
+        l.meshType,
+        l.trigger,
+        l.parent,
+        l.rate,
+        l.max,
+        l.seed,
+        l.blend,
+        l.texture,
+        l.distance,
+        l.burst,
+      ].every(Number.isInteger) ||
+      l.segments < 8 ||
+      l.segments > 192 ||
+      l.meshType < 0 ||
+      l.meshType > 8 ||
+      l.trigger < 0 ||
+      l.trigger > 2 ||
+      l.parent < 0 ||
+      l.parent > i++ ||
+      l.rate > 1000 ||
+      l.rate < 0 ||
+      l.max < 0 ||
+      l.max > 5000 ||
+      l.opacity < 0 ||
+      l.opacity > 1 ||
+      l.blend < 0 ||
+      l.blend > 1 ||
+      (!l.radius && (l.kind >= 10 || l.shape === 6)) ||
       !Number.isInteger(l.kind) ||
       !Number.isInteger(l.shape) ||
       l.cycles < 1 ||
@@ -293,7 +385,7 @@ export function parse(raw: string): Project {
       l.size < 0 ||
       !Array.isArray(l.curve) ||
       l.curve.length !== 5 ||
-      !l.curve.every(Number.isFinite) ||
+      !l.curve.every((v: number) => Number.isFinite(v) && v >= 0 && v <= 5) ||
       !types[l.kind] ||
       !shapes[l.shape] ||
       l.duration <= 0 ||
@@ -306,3 +398,147 @@ export function parse(raw: string): Project {
 }
 export const lengthOf = (p: Project) =>
   Math.max(0.1, ...p.layers.map((l) => l.duration + l.delay));
+export const meshes = [
+  "Сфера",
+  "Тор",
+  "Кольцо",
+  "Цилиндр",
+  "Конус",
+  "Спираль",
+  "Лента",
+  "Трубка",
+  "OBJ",
+];
+export function project(name: string, layers: Layer[] = []): Project {
+  return { version: 2, name, layers, quality: 2, author: "" };
+}
+export function example(i = 0) {
+  const orb = layer(10, "Ядро сферы", "#40ffdf", {
+    image: "plasma.jpg",
+    end: "#70dfff",
+    segments: 128,
+    pulse: 0.08,
+    glow: 1.1,
+    opacity: 0.87,
+    shaderNoise: 0.06,
+    spin: 4,
+  });
+  const dust = layer(0, "Звёздная пыль", "#b399ff", {
+    end: "#38fceb",
+    rate: 300,
+    radius: 2.3,
+    life: 3.5,
+    speed: 0.17,
+    spread: 0.32,
+    size: 0.56,
+    opacity: 0.85,
+    orbit: 0.07,
+    delay: 0.1,
+    duration: 4.9,
+  });
+  const sparks = layer(0, "Искры", "#ffc479", {
+    end: "#fff4bc",
+    rate: 78,
+    radius: 1.25,
+    life: 2.5,
+    speed: 0.52,
+    spread: 0.6,
+    size: 0.91,
+    delay: 0.4,
+    duration: 4.6,
+  });
+  const arc = layer(10, "Кольцо орбиты", "#45eaff", {
+    meshType: 1,
+    end: "#aaffff",
+    width: 0.009,
+    radius: 2.12,
+    segments: 160,
+    rz: 23,
+    rx: 4,
+    glow: 1.65,
+    delay: 0.15,
+    duration: 4.85,
+  });
+  const light = layer(4, "Свечение", "#5c9eff", {
+    end: "#23ffff",
+    size: 1.1,
+    opacity: 0.75,
+  });
+  if (i === 1)
+    return project("Портал", [
+      {
+        ...arc,
+        rx: 76,
+        rz: 0,
+        width: 0.06,
+        radius: 1.55,
+        color: "#af52ff",
+        end: "#cc63ff",
+      },
+      { ...dust, shape: 4, radius: 1.6, speed: 0.04, orbit: 2, size: 1.25 },
+      { ...sparks, color: "#ea66ff", shape: 4, radius: 1.5 },
+    ]);
+  if (i === 2)
+    return project("Вихрь огня", [
+      layer(10, "Спираль", "#ff6600", {
+        meshType: 5,
+        height: 3,
+        turns: 5,
+        width: 0.04,
+        orbit: 2,
+        end: "#ff9944",
+      }),
+      {
+        ...sparks,
+        y: -1.6,
+        vy: 1.2,
+        orbit: 2,
+        size: 1.6,
+        rate: 390,
+        color: "#ff4400",
+        shape: 4,
+        rx: 0,
+      },
+      light,
+    ]);
+  if (i === 3)
+    return project("Кристаллы", [
+      layer(11, "Осколки", "#67caff", {
+        meshType: 4,
+        segments: 8,
+        size: 0.11,
+        py: 3,
+        rate: 26,
+        life: 2,
+        speed: 0.5,
+        spin: 35,
+      }),
+      { ...dust, color: "#69caff" },
+      light,
+    ]);
+  if (i === 4)
+    return project("Печать", [
+      { ...arc, color: "#ffbb56", end: "#ffcf79", rx: 17, rz: 0, width: 0.025 },
+      layer(9, "Руны", "#ffbe44", { size: 1.86, spin: 15, end: "#ffe090" }),
+      sparks,
+    ]);
+  return project("Эфирное ядро", [
+    orb,
+    arc,
+    {
+      ...arc,
+      name: "Внешняя орбита",
+      radius: 2.34,
+      rz: -22,
+      rx: 11,
+      color: "#659fff",
+      end: "#5cffff",
+      width: 0.006,
+      delay: 0.32,
+      duration: 4.68,
+    },
+    dust,
+    sparks,
+    light,
+  ]);
+}

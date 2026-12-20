@@ -1,309 +1,419 @@
-import {
-  ChevronDown,
-  SlidersHorizontal,
-  RotateCcw,
-  Ellipsis,
-  LockKeyhole,
-} from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { layer, shapes, type Layer } from "./model";
-export default function Inspector({
-  l,
-  update,
-  menu,
+import {
+  Box,
+  ChevronDown,
+  ChevronRight,
+  Dices,
+  Diamond,
+  Layers,
+  Move3d,
+  Palette,
+  SlidersHorizontal,
+  Timer,
+  Upload,
+  Wind,
+  Workflow,
+  type LucideIcon,
+} from "lucide-react";
+import { meshes, shapes, types, type Project, type Layer } from "./model";
+import { images } from "./scene";
+import { objects, readObj } from "./geometry";
+export type Patch = (d: Partial<Layer>) => void;
+function Section({
+  name,
+  icon: Icon,
+  children,
+  closed = false,
 }: {
-  l: Layer;
-  update: (v: Partial<Layer>) => void;
-  menu: (e: React.MouseEvent) => void;
+  name: string;
+  icon: LucideIcon;
+  children: ReactNode;
+  closed?: boolean;
 }) {
-  const [tab, T] = useState(0),
-    [closed, C] = useState<string[]>(["Повторные выбросы"]);
-  const section = (name: string, content: ReactNode) => (
+  const [open, set] = useState(!closed);
+  return (
     <section>
-      <button
-        className="section"
-        onClick={() =>
-          C(
-            closed.includes(name)
-              ? closed.filter((x) => x !== name)
-              : [...closed, name],
-          )
-        }
-      >
-        <ChevronDown className={closed.includes(name) ? "fold" : ""} />
+      <button className="sectionHead" onClick={() => set(!open)}>
+        <Icon />
         {name}
+        <i />
+        {open ? <ChevronDown /> : <ChevronRight />}
       </button>
-      {!closed.includes(name) && <div className="fields">{content}</div>}
+      {open && <div className="fields">{children}</div>}
     </section>
   );
-  const set = (k: keyof Layer, v: unknown) => update({ [k]: v });
-  function row(
-    k: keyof Layer,
-    label: string,
-    min = 0,
-    max = 10,
-    step = 0.1,
-    unit = "",
-    options?: string[],
-  ) {
-    const value = l[k],
-      n = Number(value);
+}
+export function Num({
+  n,
+  on,
+  min = -10000,
+  max = 10000,
+  int = false,
+}: {
+  n: number;
+  on: (v: number) => void;
+  min?: number;
+  max?: number;
+  int?: boolean;
+}) {
+  const [raw, set] = useState<string | null>(null);
+  return (
+    <input
+      type="text"
+      inputMode="decimal"
+      value={raw ?? +n.toFixed(3)}
+      onFocus={(e) => e.target.select()}
+      onChange={(e) => {
+        const s = e.target.value;
+        set(s);
+        let v = Number(s.replace(",", "."));
+        if (s && Number.isFinite(v) && v >= min && v <= max)
+          on(int ? Math.round(v) : v);
+      }}
+      onBlur={() => set(null)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+      }}
+    />
+  );
+}
+export default function Inspector({
+  p,
+  index,
+  patch,
+  notify,
+}: {
+  p: Project;
+  index: number;
+  patch: Patch;
+  notify: (s: string) => void;
+}) {
+  const [tab, set] = useState(0),
+    l = p.layers[index];
+  if (!l) return <div className="empty">Выберите или добавьте слой</div>;
+  const particle = [0, 6, 7, 8, 11].includes(l.kind),
+    mesh = l.kind >= 10 || l.shape === 6;
+  function range(k: keyof Layer, title: string, min = 0, max = 1, step = 0.01) {
+    const n = l[k] as number;
+    const on = (x: number) => patch({ [k]: x });
     return (
-      <div
-        className="field"
-        title={k + " · двойной щелчок по названию — сброс"}
-      >
-        <span onDoubleClick={() => set(k, layer(l.kind)[k])}>{label}</span>
-        {typeof value === "boolean" ? (
-          <button
-            role="switch"
-            aria-checked={value}
-            className={"toggle " + (value ? "yes" : "")}
-            onClick={() => set(k, !value)}
-          />
-        ) : options ? (
-          <select value={n} onChange={(e) => set(k, +e.target.value)}>
-            {options.map((x, i) => (
-              <option key={x} value={i}>
-                {x}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <>
-            <input
-              type="range"
-              min={min}
-              max={max}
-              step={step}
-              value={n}
-              style={{
-                background: `linear-gradient(90deg,var(--purple) ${((n - min) * 100) / (max - min)}%,#393945 0)`,
-              }}
-              onChange={(e) => set(k, +e.target.value)}
+      <label className="row" key={k}>
+        <span>{title}</span>
+        <input
+          type="range"
+          style={{
+            background: `linear-gradient(to right,var(--mint) ${(100 * (n - min)) / (max - min)}%,var(--rail) 0)`,
+          }}
+          min={min}
+          max={max}
+          step={step}
+          value={n}
+          onChange={(e) => on(+e.target.value)}
+        />
+        <Num n={n} min={min} max={max} on={on} int={step === 1} />
+      </label>
+    );
+  }
+  function pick(k: keyof Layer, title: string, items: string[]) {
+    return (
+      <label className="row">
+        <span>{title}</span>
+        <select
+          value={String(l[k])}
+          onChange={(e) => patch({ [k]: +e.target.value })}
+        >
+          {items.map((s, i) => (
+            <option key={i} value={i}>
+              {s}
+            </option>
+          ))}
+        </select>
+      </label>
+    );
+  }
+  function vector(title: string, keys: string) {
+    return (
+      <label className="row vector">
+        <span>{title}</span>
+        {keys.split(" ").map((k, j) => (
+          <b key={k}>
+            <em>{"XYZ"[j]}</em>
+            <Num
+              n={l[k as keyof Layer] as number}
+              on={(v) => patch({ [k]: v })}
             />
-            <label className="num">
-              <input
-                type="number"
-                min={min}
-                max={max}
-                step={step}
-                value={n}
-                onChange={(e) =>
-                  set(k, Math.min(max, Math.max(min, +e.target.value)))
+          </b>
+        ))}
+      </label>
+    );
+  }
+  function flag(k: keyof Layer, title: string) {
+    return (
+      <label className="check">
+        {title}
+        <input
+          type="checkbox"
+          checked={!!l[k]}
+          onChange={(e) => patch({ [k]: e.target.checked })}
+        />
+      </label>
+    );
+  }
+  function asset(obj = false) {
+    const key = obj ? "meshFile" : "image",
+      name = l[key],
+      missing = name && !(obj ? objects : images).has(name);
+    return (
+      <div className="row">
+        <span>{obj ? "Меш" : "Текстура"}</span>
+        <label className="upload">
+          <Upload />
+          {missing ? "⚠ " : ""}
+          {name || "Загрузить"}
+          <input
+            hidden
+            type="file"
+            accept={obj ? ".obj" : "image/png,image/jpeg"}
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              if (!f) return;
+              try {
+                if (f.size > 4194304) throw Error("Файл > 4 МБ");
+                if (obj) objects.set(f.name, readObj(await f.text()));
+                else {
+                  const url = URL.createObjectURL(f),
+                    img = new Image();
+                  img.src = url;
+                  await img.decode();
+                  if (Math.max(img.width, img.height) > 4096)
+                    throw Error("Максимум 4096 px");
+                  images.set(f.name, url);
                 }
-              />
-              {unit}
-            </label>
-          </>
-        )}
+                patch({ [key]: f.name });
+                notify("Для Studio скопируйте файл в Aether/Assets");
+              } catch (e) {
+                notify(String(e));
+              }
+            }}
+          />
+        </label>
+        {name && <button onClick={() => patch({ [key]: "" })}>×</button>}
       </div>
     );
   }
-  const gradient = l && (
-    <>
+  const colors = (
+    <div className="row">
+      <span>Градиент</span>
       <div
         className="gradient"
         style={{ background: `linear-gradient(90deg,${l.color},${l.end})` }}
       >
         {(["color", "end"] as const).map((k) => (
-          <label key={k} style={{ background: l[k] }} title="Изменить цвет">
-            <input
-              type="color"
-              value={l[k]}
-              onChange={(e) => set(k, e.target.value)}
-            />
-          </label>
+          <input
+            key={k}
+            aria-label={k === "color" ? "Начальный цвет" : "Конечный цвет"}
+            type="color"
+            value={l[k]}
+            onChange={(e) => patch({ [k]: e.target.value })}
+          />
         ))}
       </div>
-      {row("opacity", "Прозрачность", 0, 1, 0.01)}
-      {row("glow", "Свечение", 0, 2)}
-    </>
+    </div>
+  );
+  const material = (
+    <Section name="Материал" icon={Palette}>
+      {colors}
+      {pick("blend", "Смешивание", ["Additive", "Alpha"])}
+      {range("opacity", "Прозрачность")}
+      {range("glow", "Свечение", 0, 4)}
+      {tab === 1 && (
+        <>
+          {asset()}
+          {pick("texture", "Спрайт", ["Мягкий", "Квадрат"])}
+          {range("fresnel", "Fresnel", 0, 5)}
+          {range("pulse", "Пульсация")}
+          {range("shaderNoise", "Шум UV")}
+          {range("scrollX", "Сдвиг U", -2, 2)}
+          {range("scrollY", "Сдвиг V", -2, 2)}
+          {flag("speedColor", "Цвет по скорости")}
+        </>
+      )}
+    </Section>
   );
   return (
-    <aside className="right">
-      <div className="heading">
-        <SlidersHorizontal />
-        Инспектор
-        <i />
-        {l && (
-          <>
-            <button
-              title="Сбросить настройки слоя"
-              onClick={() => update(layer(l.kind, l.name))}
-            >
-              <RotateCcw />
-            </button>
-            <button title="Действия со слоем" onClick={menu}>
-              <Ellipsis />
-            </button>
-          </>
-        )}
-      </div>
-      <nav>
-        {["Частицы", "Материал", "Анимация"].map((x, i) => (
+    <>
+      <div className="tabs">
+        {["Основное", "Материал", "Анимация"].map((n, i) => (
           <button
-            key={x}
-            className={tab === i ? "active" : ""}
-            onClick={() => T(i)}
+            key={i}
+            onClick={() => set(i)}
+            className={tab === i ? "current" : ""}
           >
-            {x}
+            {n}
           </button>
         ))}
-      </nav>
-      {!l ? (
-        <p>Добавьте или выберите слой</p>
-      ) : l.locked ? (
-        <p>
-          <LockKeyhole /> Слой заблокирован
-        </p>
-      ) : (
-        <div className="scroll" key={tab}>
-          {tab === 0 ? (
-            <>
-              {section(
-                "Основные",
-                <>
-                  {row("duration", "Длительность", 0.1, 15, 0.1, "с")}
-                  {row("loop", "Зациклить")}
-                  {row("delay", "Задержка", 0, 5, 0.05, "с")}
-                  {row("life", "Время жизни", 0.1, 6, 0.1, "с")}
-                  {row("speed", "Скорость", -3, 8)}
-                  {row("size", "Размер", 0.05, 3, 0.05)}
-                  {row("rotation", "Вращение", 0, 360, 1, "°")}
-                  {row("gravity", "Гравитация", -2, 2, 0.05)}
-                </>,
-              )}
-              {section(
-                "Эмиссия",
-                <>
-                  {row("rate", "Частиц / сек", 0, 400, 1)}
-                  {row("burst", "Выброс", 0, 500, 1)}
-                  {row("max", "Лимит частиц", 1, 5000, 1)}
-                  {row("distance", "На метр · HS2", 0, 50, 1)}
-                </>,
-              )}
-              {section("Цвет за время жизни", gradient)}
-              {section(
-                "Повторные выбросы",
-                <>
-                  {row("cycles", "Циклы", 1, 64, 1)}
-                  {row("interval", "Интервал", 0.05, 5, 0.05, "с")}
-                  {row("probability", "Вероятность", 0, 1, 0.01)}
-                </>,
-              )}
-              {section(
-                "Форма",
-                <>
-                  {row("shape", "Форма", 0, 0, 1, "", shapes)}
-                  {row("radius", "Радиус", 0.01, 4, 0.01)}
-                  {row("angle", "Угол", 0, 90, 1, "°")}
-                </>,
-              )}
-              {section(
-                "Система",
-                <>
-                  {row("seed", "Зерно", 1, 1000, 1)}
-                  {row("speedColor", "Цвет по скорости · HS2")}
-                  {row("speedSize", "Размер по скорости · HS2")}
-                  {row("world", "Мировые координаты · HS2")}
-                  {row("collision", "Столкновения")}
-                  {row("stretch", "Растяжение")}
-                  {row("trails", "Шлейфы")}
-                </>,
-              )}
-            </>
-          ) : tab === 1 ? (
-            <>
-              {section(
-                "Материал",
-                <>
-                  {row("blend", "Смешивание", 0, 1, 1, "", [
-                    "Additive",
-                    "Alpha",
-                  ])}
-                  {row("texture", "Текстура частиц", 0, 1, 1, "", [
-                    "Мягкий круг",
-                    "Квадрат",
-                  ])}
-                  {row("stretch", "Растяжение")}
-                  {row("trails", "Шлейфы")}
-                </>,
-              )}
-              {section("Цвет за время жизни", gradient)}
-              <p>
-                Нажмите на маркеры градиента, чтобы изменить цвет начала и конца
-                жизни частиц.
-              </p>
-            </>
-          ) : (
-            <>
-              {section(
-                "Трансформация",
-                <>
-                  {row("x", "Позиция X", -4, 4, 0.01)}
-                  {row("y", "Позиция Y", -4, 4, 0.01)}
-                  {row("z", "Позиция Z", -4, 4, 0.01)}
-                  {row("rotation", "Вращение", 0, 360, 1, "°")}
-                </>,
-              )}
-              {section(
-                "Движение",
-                <>
-                  {row("sim", "Темп", 0.1, 3)}
-                  {row("vx", "Скорость X", -5, 5)}
-                  {row("vy", "Скорость Y", -5, 5)}
-                  {row("limit", "Предел", 0, 10)}
-                  {row("radial", "Радиальная", -5, 5)}
-                  {row("orbit", "Орбита", -4, 4)}
-                  {row("force", "Сила Y", -3, 3)}
-                  {row("spin", "Вращение / с", -180, 180, 1)}
-                  {row("noise", "Шум", 0, 4)}
-                  {row("spread", "Разброс скорости", 0, 5)}
-                </>,
-              )}
-              {section(
-                "Размер за время жизни",
-                <svg
-                  className="curve"
-                  viewBox="-4 -4 208 108"
-                  onPointerDown={(e) =>
-                    e.currentTarget.setPointerCapture(e.pointerId)
+      </div>
+      <fieldset disabled={l.locked} className="scroll" key={index + "-" + tab}>
+        {tab === 0 && (
+          <>
+            <Section name="Трансформация" icon={Move3d}>
+              {vector("Позиция", "x y z")}
+              {vector("Поворот", "rx ry rz")}
+              {vector("Масштаб", "sx sy sz")}
+            </Section>
+            {mesh && (
+              <Section name="Геометрия" icon={Box}>
+                {pick("meshType", "Форма", meshes)}
+                {l.meshType === 8 ? (
+                  asset(true)
+                ) : (
+                  <>
+                    {range("radius", "Радиус", 0.01, 4)}
+                    {range("segments", "Сегменты", 8, 192, 1)}
+                    {[1, 2, 5, 6, 7].includes(l.meshType) &&
+                      range("width", "Толщина", 0.001, 0.5, 0.001)}
+                    {l.meshType > 2 && range("height", "Высота", 0.01, 10)}
+                    {l.meshType === 5 && range("turns", "Витки", 0.1, 16)}
+                    {l.meshType >= 6 && (
+                      <>
+                        {vector("Точка A", "ax ay az")}
+                        {vector("Точка B", "bx by bz")}
+                      </>
+                    )}
+                  </>
+                )}
+              </Section>
+            )}
+            {particle && (
+              <Section name="Эмиссия" icon={Wind}>
+                {pick("shape", "Источник", shapes)}
+                {!mesh && range("radius", "Радиус", 0, 5)}
+                {l.shape === 2 && range("angle", "Угол", 0, 90, 1)}
+                {range("rate", "Частиц / с", 0, 1000, 1)}
+                {range("max", "Лимит", 1, 5000, 1)}
+                {range("life", "Жизнь, с", 0.01, 30)}
+                {range("speed", "Скорость", -5, 5)}
+                {range("spread", "Разброс", 0, 10)}
+                {range("size", "Размер", 0.001, 5, 0.001)}
+                {l.kind === 11 && vector("Частицы", "px py pz")}
+                {flag("trails", "Следы")}
+                {flag("stretch", "Растяжение")}
+                {flag("collision", "Столкновения")}
+                {flag("world", "Мировые координаты")}
+              </Section>
+            )}
+            {!particle && l.kind !== 10 && (
+              <Section
+                name={l.kind === 4 ? "Свет" : "Параметры"}
+                icon={SlidersHorizontal}
+              >
+                {range("size", l.kind === 4 ? "Дальность" : "Размер", 0.01, 8)}
+              </Section>
+            )}
+            {material}
+            <Section name="Слой и связи" icon={Layers}>
+              {pick("kind", "Тип слоя", types)}
+              {pick("parent", "Родитель", [
+                "Нет",
+                ...p.layers.slice(0, index).map((l) => l.name),
+              ])}
+              {particle &&
+                !!l.parent &&
+                pick("trigger", "Событие", ["Нет", "Рождение", "Смерть"])}
+            </Section>
+          </>
+        )}
+        {tab === 1 && material}
+        {tab === 2 && (
+          <>
+            <Section name="Время" icon={Timer}>
+              {range("duration", "Длина, с", 0.05, 30)}
+              {range("delay", "Задержка", 0, 10)}
+              {range("sim", "Темп", 0.01, 5)}
+              {flag("loop", "Повтор слоя")}
+              <div className="row">
+                <span>Seed</span>
+                <Num
+                  n={l.seed}
+                  min={1}
+                  max={100000}
+                  int
+                  on={(seed) => patch({ seed })}
+                />
+                <button
+                  title="Случайный seed"
+                  onClick={() =>
+                    patch({ seed: 1 + Math.floor(Math.random() * 99999) })
                   }
-                  onPointerMove={(e) => {
-                    if (!e.buttons) return;
-                    const b = e.currentTarget.getBoundingClientRect(),
-                      a = [...l.curve];
-                    a[Math.round((4 * (e.clientX - b.x)) / b.width)] = Math.max(
-                      0,
-                      Math.min(1, 1 - (e.clientY - b.y) / b.height),
-                    );
-                    update({ curve: a });
-                  }}
                 >
-                  <polyline
-                    points={l.curve
-                      .map((n, i) => `${i * 50},${100 - 100 * n}`)
-                      .join(" ")}
-                    fill="none"
-                    stroke="#a180ff"
-                    strokeWidth="2"
-                  />
-                  {l.curve.map((n, i) => (
-                    <circle
-                      key={i}
-                      cx={i * 50}
-                      cy={100 - 100 * n}
-                      r={4}
-                      fill="white"
-                    />
-                  ))}
-                </svg>,
+                  <Dices />
+                </button>
+              </div>
+            </Section>
+            <Section name="Движение" icon={Workflow}>
+              {range("rotation", "Угол", -360, 360)}
+              {range("spin", "Вращение", -360, 360)}
+              {range("orbit", "Вихрь", -10, 10)}
+              {range("size", "Размер", 0.001, 5, 0.001)}
+              {particle && (
+                <>
+                  {vector("Скорость", "vx vy vz")}
+                  {range("gravity", "Гравитация", -2, 2)}
+                  {range("force", "Сила Y", -5, 5)}
+                  {range("radial", "Радиально", -5, 5)}
+                  {range("limit", "Предел", 0, 10)}
+                  {range("noise", "Шум", 0, 5)}
+                  {range("pull", "Притяжение", -5, 5)}
+                  {vector("Цель", "tx ty tz")}
+                </>
               )}
-            </>
-          )}
-        </div>
-      )}
-    </aside>
+            </Section>
+            <Section name="Кривая размера" icon={Diamond}>
+              {l.kind === 10 && flag("animateSize", "Включить кривую")}
+              {flag("speedSize", "Размер по скорости")}
+              <svg className="curve" viewBox="0 0 200 50">
+                <polyline
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  points={l.curve
+                    .map((v, i) => `${50 * i},${49 - v * 24}`)
+                    .join(" ")}
+                />
+              </svg>
+              {l.curve.map((v, i) => (
+                <label className="row" key={i}>
+                  <span>{i * 25}%</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={2}
+                    step={0.01}
+                    value={v}
+                    onChange={(e) =>
+                      patch({
+                        curve: l.curve.map((x, j) =>
+                          j === i ? +e.target.value : x,
+                        ),
+                      })
+                    }
+                  />
+                  {v.toFixed(2)}
+                </label>
+              ))}
+            </Section>
+            {particle && (
+              <Section name="Выбросы" icon={Wind}>
+                {range("burst", "Количество", 0, 2000, 1)}
+                {range("interval", "Интервал", 0.01, 10)}
+                {range("cycles", "Циклы", 1, 64, 1)}
+                {range("probability", "Вероятность")}
+                {range("distance", "Частиц / м", 0, 500, 1)}
+              </Section>
+            )}
+          </>
+        )}
+      </fieldset>
+    </>
   );
 }

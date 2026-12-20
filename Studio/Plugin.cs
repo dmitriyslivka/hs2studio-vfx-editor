@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace Aether
 {
-[BepInPlugin(Id, "Aether VFX", "1.0.0"), BepInProcess("StudioNEOV2"), BepInDependency(KKAPI.KoikatuAPI.GUID)]
+[BepInPlugin(Id, "Aether VFX", "2.0.0"), BepInProcess("StudioNEOV2"), BepInDependency(KKAPI.KoikatuAPI.GUID)]
 public class Plugin : BaseUnityPlugin
 {
     public const string Id = "org.aethervfx.hs2.studio.67da32d5";
@@ -22,9 +22,22 @@ public class Plugin : BaseUnityPlugin
         if (!StudioAPI.InsideStudio)
             return;
         var dir = Path.GetDirectoryName(Info.Location);
-        Controller.Files = Path.Combine(dir, "Projects");
+        Controller.Presets = Path.Combine(dir, "Projects");
+        Directory.CreateDirectory(Controller.Presets);
+        Controller.Files = Path.Combine(dir, "UserProjects");
         Directory.CreateDirectory(Controller.Files);
+        Controller.Hotkey =
+            Config.Bind("Interface", "ToggleKey", KeyCode.F8, "Set None to use only the on-screen button").Value;
         ResourcesVfx.Init(dir);
+        try
+        {
+            ResourcesVfx.Get(1, false);
+            ResourcesVfx.Get(1, true);
+        }
+        catch (Exception err)
+        {
+            Logger.LogWarning(err);
+        }
         StudioSaveLoadApi.RegisterExtraBehaviour<Controller>(Id);
         Logger.LogInfo("Aether: Unity " + Application.unityVersion);
     }
@@ -57,8 +70,107 @@ public sealed class Controller : SceneCustomFunctionController
         public Project project;
         public GameObject root;
         public string state = "play";
+        public float time;
     }
-    internal static string Files;
+    internal static string Files, Presets;
+    internal static KeyCode Hotkey;
+    int page;
+    static readonly string[] Groups = {
+        " name parent x y z rx ry rz sx sy sz world ",
+        " meshFile segments radius height width turns ax ay az bx by bz ",
+        " image color end blend texture opacity glow fresnel pulse shaderNoise scrollX scrollY speedColor ",
+        " rate max seed life speed spread radius angle size px py pz distance stretch trails collision ",
+        " rotation spin gravity orbit noise force vx vy vz radial limit pull tx ty tz ",
+        " size duration delay loop sim burst cycles interval probability speedSize animateSize "
+    };
+    static string ColorFields(string value)
+    {
+        Color c;
+        if (!ColorUtility.TryParseHtmlString(value, out c))
+            return value;
+        GUILayout.BeginHorizontal();
+        var prev = GUI.color;
+        GUI.color = c;
+        GUILayout.Box("  ", GUILayout.Width(24));
+        GUI.color = prev;
+        float r = GUILayout.HorizontalSlider(c.r, 0, 1), g = GUILayout.HorizontalSlider(c.g, 0, 1),
+              b = GUILayout.HorizontalSlider(c.b, 0, 1);
+        GUILayout.EndHorizontal();
+        return r == c.r && g == c.g && b == c.b ? value : "#" + ColorUtility.ToHtmlStringRGB(new Color(r, g, b));
+    }
+    static string CheckBuiltIns()
+    {
+        int count = 0;
+        foreach (var path in Directory.GetFiles(Presets, "*.json"))
+        {
+            var project = Project.Read(File.ReadAllText(path));
+            var copy = Project.Read(project.Json());
+            if (copy.layers.Count != project.layers.Count)
+                throw new FormatException(path);
+            foreach (var item in copy.layers)
+                if (!string.IsNullOrEmpty(item.image) &&
+                    !File.Exists(Path.Combine(MeshBank.Folder, Path.GetFileName(item.image))))
+                    throw new FileNotFoundException(item.image);
+            count++;
+        }
+        var probe = new GameObject("Aether mesh check");
+        try
+        {
+            var bank = probe.AddComponent<MeshBank>();
+            for (int i = 0; i < 8; i++)
+            {
+                var mesh = bank.Get(new Layer { meshType = i });
+                if (mesh.vertexCount == 0 || mesh.triangles.Length < 3)
+                    throw new Exception("Mesh " + i);
+                foreach (var point in mesh.vertices)
+                    if (float.IsNaN(point.sqrMagnitude) || float.IsInfinity(point.sqrMagnitude))
+                        throw new Exception("Mesh coordinates " + i);
+            }
+        }
+        finally
+        {
+            UnityEngine.Object.Destroy(probe);
+        }
+        ResourcesVfx.Get(1, true);
+        ResourcesVfx.Get(1, false);
+        return "OK: " + count + " JSON, 8 meshes, 2 materials";
+    }
+    static readonly string[] Kinds = { "Частицы", "Ядро", "Орбита", "Ореол", "Свет", "Кольцо",
+                                       "Шлейф",   "Дым",  "Луч",    "Знак",  "Меш",  "Меш-частицы" };
+    static readonly string[] Meshes = { "Сфера",   "Тор",   "Кольцо", "Цилиндр", "Конус",
+                                        "Спираль", "Лента", "Трубка", "OBJ" };
+    bool live;
+    string clipboard;
+    float due;
+    int threadId;
+    readonly Queue<Action> queue = new Queue<Action>();
+    public void Enqueue(string json, Action<string> callback)
+    {
+        lock (queue)
+        {
+            if (queue.Count >= 128)
+                throw new InvalidOperationException("Queue full");
+            queue.Enqueue(() => callback(InvokeJson(json)));
+        }
+    }
+    void Move(int to)
+    {
+        var prev = draft.layers.ToArray();
+        var item = prev[index];
+        draft.layers.RemoveAt(index);
+        draft.layers.Insert(to, item);
+        if (draft.layers.Any(l => l.parent > 0 &&
+                                  draft.layers.IndexOf(prev[l.parent - 1]) >= draft.layers.IndexOf(l)))
+        {
+            draft.layers = prev.ToList();
+            message = "Родитель должен быть выше";
+            return;
+        }
+        foreach (var l in draft.layers)
+            if (l.parent > 0)
+                l.parent = 1 + draft.layers.IndexOf(prev[l.parent - 1]);
+        index = to;
+    }
     public static Controller Instance { get; private set; }
     readonly Dictionary<int, Entry> entries = new Dictionary<int, Entry>();
     Rect window = new Rect(30, 90, 470, 620);
@@ -68,7 +180,7 @@ public sealed class Controller : SceneCustomFunctionController
     int index;
     Project draft = new Project();
     ObjectCtrlInfo target;
-    string[] files = new string[0];
+    string[] builtIns = new string[0], files = new string[0];
     Stack<string> undo = new Stack<string>(), redo = new Stack<string>();
     float seek;
     void Remember(string s)
@@ -81,10 +193,12 @@ public sealed class Controller : SceneCustomFunctionController
     void Awake()
     {
         Instance = this;
+        threadId = System.Threading.Thread.CurrentThread.ManagedThreadId;
         Refresh();
     }
     void Refresh()
     {
+        builtIns = Directory.GetFiles(Presets, "*.json");
         files = Directory.GetFiles(Files, "*.json")
                     .Select(x => Path.GetFileNameWithoutExtension(x))
                     .OrderBy(x => x)
@@ -124,7 +238,10 @@ public sealed class Controller : SceneCustomFunctionController
     }
     void Bind(ObjectCtrlInfo obj)
     {
+        due = 0;
+        live = false;
         target = obj;
+        seek = 0;
         Entry e;
         draft = obj != null && entries.TryGetValue(obj.GetSceneId(), out e) ? Project.Read(e.project.Json())
                                                                             : new Project();
@@ -148,11 +265,15 @@ public sealed class Controller : SceneCustomFunctionController
     {
         Entry e;
         if (entries.TryGetValue(obj.objectInfo.dicKey, out e) && e.root != null)
+        {
             e.root.SetActive(visible);
+            if (visible && e.state == "play")
+                Runtime.Control(e.root, "play");
+        }
     }
     protected override void OnSceneSave()
     {
-        var data = new PluginData { version = 1 };
+        var data = new PluginData { version = 2 };
         foreach (var e in entries)
             if (e.Value.root != null)
                 data.data[e.Key.ToString()] = e.Value.project.Json();
@@ -167,7 +288,7 @@ public sealed class Controller : SceneCustomFunctionController
         if (op == SceneOperationKind.Clear)
             return;
         var data = GetExtendedData();
-        if (data == null || data.version != 1)
+        if (data == null || (data.version != 1 && data.version != 2))
             return;
         foreach (var x in objects)
         {
@@ -202,13 +323,21 @@ public sealed class Controller : SceneCustomFunctionController
     // Call only from Unity's main thread. No network listener or arbitrary path access.
     public string InvokeJson(string json)
     {
+        if (System.Threading.Thread.CurrentThread.ManagedThreadId != threadId)
+            throw new InvalidOperationException("Use Enqueue from worker threads");
         var r = new Response { id = -1 };
         try
         {
             if (json == null || json.Length > 512000)
                 throw new FormatException("Request size");
             var q = JsonUtility.FromJson<Request>(json);
-            if (q.op == "list")
+            if (q.op == "types")
+                r.files = Kinds;
+            else if (q.op == "presets")
+                r.files = Directory.GetFiles(Presets, "*.json")
+                              .Select(x => Path.GetFileNameWithoutExtension(x))
+                              .ToArray();
+            else if (q.op == "list")
             {
                 Refresh();
                 r.files = files;
@@ -222,12 +351,21 @@ public sealed class Controller : SceneCustomFunctionController
                 Entry e;
                 if (q.op == "create")
                     Attach(obj, q.project ?? new Project());
+                else if (q.op == "preset")
+                    Attach(obj, Project.Read(
+                                    File.ReadAllText(Path.Combine(Presets, Path.GetFileName(PathFor(q.file))))));
                 else if (q.op == "load")
                     Attach(obj, Project.Read(File.ReadAllText(PathFor(q.file))));
                 if (!entries.TryGetValue(r.id, out e))
                     throw new InvalidOperationException("No effect");
                 switch (q.op)
                 {
+                case "delete":
+                    Drop(r.id);
+                    Bind(obj);
+                    e = new Entry { state = "deleted" };
+                    break;
+                case "preset":
                 case "create":
                 case "load":
                     Bind(obj);
@@ -236,9 +374,13 @@ public sealed class Controller : SceneCustomFunctionController
                 case "state":
                 case "layers":
                     break;
+                case "add":
                 case "set":
                     var p = Project.Read(e.project.Json());
-                    p.layers[q.index] = q.layer;
+                    if (q.op == "add")
+                        p.layers.Add(q.layer ?? new Layer());
+                    else
+                        p.layers[q.index] = q.layer;
                     Attach(obj, p);
                     e = entries[r.id];
                     Bind(obj);
@@ -252,6 +394,8 @@ public sealed class Controller : SceneCustomFunctionController
                 case "stop":
                     Runtime.Control(e.root, q.op);
                     e.state = q.op;
+                    if (q.op == "stop")
+                        e.time = 0;
                     break;
                 default:
                     throw new ArgumentException("Unknown operation");
@@ -269,7 +413,41 @@ public sealed class Controller : SceneCustomFunctionController
     }
     void Update()
     {
-        if (Input.GetKeyDown(KeyCode.F8))
+        foreach (var item in entries.Values)
+            if (item.root != null && item.root.activeInHierarchy && item.state == "play")
+                item.time += Time.deltaTime;
+        for (int i = 0; i < 8; i++)
+        {
+            Action job;
+            lock (queue)
+            {
+                if (queue.Count == 0)
+                    break;
+                job = queue.Dequeue();
+            }
+            try
+            {
+                job();
+            }
+            catch (Exception err)
+            {
+                Debug.LogWarning(err);
+            }
+        }
+        if (live && due != 0 && Time.unscaledTime >= due && target != null)
+        {
+            due = 0;
+            try
+            {
+                Attach(target, draft);
+                message = "Live";
+            }
+            catch (Exception ex)
+            {
+                message = ex.Message;
+            }
+        }
+        if (Hotkey != KeyCode.None && Input.GetKeyDown(Hotkey) && !Input.GetKey(KeyCode.LeftControl))
         {
             show = !show;
             if (show)
@@ -283,7 +461,7 @@ public sealed class Controller : SceneCustomFunctionController
     {
         if (!StudioAPI.StudioLoaded)
             return;
-        if (GUI.Button(new Rect(Screen.width - 126, 65, 118, 28), "Aether VFX · F8"))
+        if (GUI.Button(new Rect(Screen.width - 126, 65, 118, 28), "Aether VFX · " + Hotkey))
         {
             show = !show;
             if (show)
@@ -304,14 +482,22 @@ public sealed class Controller : SceneCustomFunctionController
     }
     void Change(Action a)
     {
-        Remember(draft.Json());
+        try
+        {
+            Project.Read(draft.Json());
+            Remember(draft.Json());
+        }
+        catch (FormatException)
+        {
+        }
         a();
     }
     void Panel(int id)
     {
         try
         {
-            GUILayout.Label(target == null ? "Выберите объект в дереве Studio"
+            string initial = draft.Json();
+            GUILayout.Label(target == null ? "Выберите объект в дереве Studio · " + message
                                            : "Объект #" + target.GetSceneId() + " · " + message);
             GUILayout.BeginHorizontal();
             if (Btn("Новый"))
@@ -356,10 +542,22 @@ public sealed class Controller : SceneCustomFunctionController
                 {
                     message = e.Message;
                 }
+            if (Btn("Тест"))
+                try
+                {
+                    message = CheckBuiltIns();
+                    Debug.Log("Aether: " + message);
+                }
+                catch (Exception err)
+                {
+                    message = err.Message;
+                    Debug.LogError(err);
+                }
             if (Btn("↻"))
                 Refresh();
             GUILayout.EndHorizontal();
             GUILayout.BeginHorizontal();
+            live = GUILayout.Toggle(live, "Live");
             if (Btn("Применить"))
                 try
                 {
@@ -378,25 +576,44 @@ public sealed class Controller : SceneCustomFunctionController
                     {
                         Runtime.Control(entry.root, op);
                         entry.state = op;
+                        if (op == "stop")
+                            entry.time = 0;
                     }
                 }
             if (Btn("Снять") && target != null)
+            {
                 Drop(target.GetSceneId());
+                live = false;
+                due = 0;
+            }
             GUILayout.EndHorizontal();
             Entry active;
             if (target != null && entries.TryGetValue(target.GetSceneId(), out active) && active.root != null)
             {
+                GUILayout.Label(
+                    "Частиц: " + active.root.GetComponentsInChildren<ParticleSystem>().Sum(x => x.particleCount) +
+                    " · " + (Time.smoothDeltaTime * 1000).ToString("F1") + " мс/кадр");
                 float duration =
                     active.project.layers.Select(layer => layer.duration + layer.delay).DefaultIfEmpty(1).Max();
+                seek = active.state == "play" && active.project.layers.Any(x => x.loop)
+                           ? Mathf.Repeat(active.time, duration)
+                           : Mathf.Min(active.time, duration);
                 GUILayout.BeginHorizontal();
                 GUILayout.Label("Кадр: " + seek.ToString("0.00") + " с", GUILayout.Width(110));
                 float pos = GUILayout.HorizontalSlider(seek, 0, duration);
                 GUILayout.EndHorizontal();
                 if (pos != seek)
                 {
-                    seek = pos;
+                    active.time = seek = pos;
                     foreach (var ps in active.root.GetComponentsInChildren<ParticleSystem>())
-                        ps.Simulate(pos, true, true, false);
+                        ps.Simulate(pos, false, true, false);
+                    foreach (var surface in active.root.GetComponentsInChildren<Surface>())
+                    {
+                        surface.clock = pos * surface.layer.sim;
+                        surface.paused = true;
+                        surface.stopped = false;
+                        surface.Tick();
+                    }
                     foreach (var light in active.root.GetComponentsInChildren<TimedLight>())
                     {
                         light.time = pos * light.layer.sim;
@@ -407,6 +624,7 @@ public sealed class Controller : SceneCustomFunctionController
             }
             scroll = GUILayout.BeginScrollView(scroll);
             string before = draft.Json();
+            draft.quality = GUILayout.SelectionGrid(draft.quality, new[] { "2k", "6k", "12k" }, 3);
             draft.name = GUILayout.TextField(draft.name, 80);
             for (int i = 0; i < draft.layers.Count; i++)
                 if (Btn((index == i ? "▶ " : "") + (i + 1) + ". " + draft.layers[i].name))
@@ -419,46 +637,87 @@ public sealed class Controller : SceneCustomFunctionController
                 if (Btn("Дублировать") && draft.layers.Count < 32)
                     draft.layers.Add(JsonUtility.FromJson<Layer>(JsonUtility.ToJson(l)));
                 if (Btn("Выше") && index > 0)
-                {
-                    draft.layers.RemoveAt(index);
-                    draft.layers.Insert(--index, l);
-                }
+                    Move(index - 1);
                 if (Btn("Ниже") && index < draft.layers.Count - 1)
+                    Move(index + 1);
+                if (Btn("Удалить") && !l.locked)
                 {
-                    draft.layers.RemoveAt(index);
-                    draft.layers.Insert(++index, l);
-                }
-                if (Btn("Удалить"))
                     draft.layers.Remove(l);
+                    foreach (var other in draft.layers)
+                    {
+                        if (other.parent == index + 1)
+                        {
+                            other.parent = 0;
+                            other.trigger = 0;
+                        }
+                        else if (other.parent > index + 1)
+                            other.parent--;
+                    }
+                }
                 GUILayout.EndHorizontal();
-                l.kind = GUILayout.SelectionGrid(
-                    l.kind,
-                    new[] { "Частицы", "Ядро", "Орбита", "Ореол", "Свет", "Кольцо", "Шлейф", "Дым", "Луч", "Знак" }, 5);
-                l.shape =
-                    GUILayout.SelectionGrid(l.shape, new[] { "Sphere", "Half", "Cone", "Box", "Circle", "Edge" }, 6);
+                GUILayout.BeginHorizontal();
+                l.visible = GUILayout.Toggle(l.visible, "Виден");
+                l.locked = GUILayout.Toggle(l.locked, "Замок");
+                if (Btn("Копия"))
+                    clipboard = JsonUtility.ToJson(l);
+                GUI.enabled = !l.locked && draft.layers.Contains(l);
+                if (Btn("Вставить") && clipboard != null)
+                {
+                    var c = JsonUtility.FromJson<Layer>(clipboard);
+                    c.parent = l.parent;
+                    c.locked = false;
+                    draft.layers[index] = l = c;
+                }
+                if (Btn("Seed ↻"))
+                    l.seed = UnityEngine.Random.Range(1, 99999);
+                GUILayout.EndHorizontal();
+                l.kind = GUILayout.SelectionGrid(l.kind, Kinds, 4);
+                page = GUILayout.SelectionGrid(
+                    page, new[] { "Объект", "Форма", "Материал", "Частицы", "Движение", "Время" }, 3);
+                if (page == 3)
+                    l.shape = GUILayout.SelectionGrid(
+                        l.shape, new[] { "Sphere", "Half", "Cone", "Box", "Circle", "Edge", "Mesh" }, 7);
+                if (page == 1 && (l.kind >= 10 || l.shape == 6))
+                    l.meshType = GUILayout.SelectionGrid(l.meshType, Meshes, 3);
+                if (page == 3)
+                    l.trigger = GUILayout.SelectionGrid(l.trigger, new[] { "Обычный", "Рождение", "Смерть" }, 3);
+                if (page == 0)
+                    GUILayout.Label("parent: 0 = корень, иначе номер предыдущего слоя");
                 foreach (var f in typeof(Layer).GetFields())
                 {
-                    if (f.Name == "kind" || f.Name == "shape" || f.Name == "curve")
+                    if (!Groups[page].Contains(" " + f.Name + " "))
                         continue;
                     GUILayout.BeginHorizontal();
                     GUILayout.Label(f.Name, GUILayout.Width(115));
                     var value = f.GetValue(l);
                     if (value is bool)
                         f.SetValue(l, GUILayout.Toggle((bool)value, ""));
-                    else if (value is string)
-                        f.SetValue(l, GUILayout.TextField((string)value, 80));
+                    else if (f.FieldType == typeof(string))
+                        f.SetValue(l, GUILayout.TextField((string)value ?? "", 80));
                     else
                     {
                         float n = Convert.ToSingle(value);
                         float hi = f.Name == "rate"                                                  ? 400
                                    : f.Name == "max"                                                 ? 5000
-                                   : f.Name == "rotation" || f.Name == "spin"                        ? 360
+                                   : f.Name == "segments"                                            ? 192
+                                   : f.Name == "parent"                                              ? index
+                                   : " rx ry rz rotation spin ".Contains(" " + f.Name + " ")         ? 360
                                    : f.Name == "opacity" || f.Name == "texture" || f.Name == "blend" ? 1
                                                                                                      : 10;
-                        float min = " speed x y z gravity orbit force spin ".Contains(" " + f.Name + " ") ? -hi : 0;
-                        float q = GUILayout.HorizontalSlider(n, min, Mathf.Max(n, hi));
-                        string s =
-                            GUILayout.TextField(n.ToString("0.###", CultureInfo.InvariantCulture), GUILayout.Width(80));
+                        float min =
+                            " speed x y z gravity orbit force spin rx ry rz ax ay az bx by bz vx vy vz tx ty tz pull scrollX scrollY "
+                                    .Contains(" " + f.Name + " ")
+                                ? -hi
+                                : 0;
+                        if (f.Name == "segments")
+                            min = 8;
+                        if (f.Name == "cycles")
+                            min = 1;
+                        if (" radius life duration interval ".Contains(" " + f.Name + " "))
+                            min = .001f;
+                        float q = GUILayout.HorizontalSlider(n, Mathf.Min(min, n), Mathf.Max(n, hi, .001f));
+                        string s = GUILayout.TextField(n.ToString("0.###", CultureInfo.InvariantCulture),
+                                                       GUILayout.Width(80));
                         float typed;
                         if (float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out typed) &&
                             s != n.ToString("0.###", CultureInfo.InvariantCulture))
@@ -473,18 +732,44 @@ public sealed class Controller : SceneCustomFunctionController
                     }
                     GUILayout.EndHorizontal();
                 }
-                GUILayout.Label("Размер: 0 / 25 / 50 / 75 / 100 %");
-                foreach (var j in Enumerable.Range(0, 5))
-                    l.curve[j] = GUILayout.HorizontalSlider(l.curve[j], 0, 1);
+                if (page == 2)
+                {
+                    GUILayout.Label("Градиент: начало и конец (RGB)");
+                    l.color = ColorFields(l.color);
+                    l.end = ColorFields(l.end);
+                }
+                if (page == 5)
+                {
+                    GUILayout.Label("Размер: 0 / 25 / 50 / 75 / 100 %");
+                    foreach (var j in Enumerable.Range(0, 5))
+                        l.curve[j] = GUILayout.HorizontalSlider(l.curve[j], 0, 2);
+                }
             }
+            GUI.enabled = true;
             if (before != draft.Json())
             {
-                Remember(before);
+                try
+                {
+                    Project.Read(before);
+                    Remember(before);
+                }
+                catch (FormatException)
+                {
+                }
             }
             GUILayout.Label("Проекты и пресеты · выбрать, затем Открыть");
             foreach (var f in files)
                 if (Btn(f))
                     file = f;
+            GUILayout.Label("Встроенные · открыть копию");
+            foreach (var path in builtIns)
+                if (Btn(Path.GetFileNameWithoutExtension(path)))
+                {
+                    var project = Project.Read(File.ReadAllText(path));
+                    Change(() => draft = project);
+                }
+            if (initial != draft.Json() && live && due == 0)
+                due = Time.unscaledTime + .12f;
             GUILayout.EndScrollView();
             GUI.DragWindow(new Rect(0, 0, 450, 22));
         }

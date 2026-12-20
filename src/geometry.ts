@@ -1,0 +1,112 @@
+import * as T from "three";
+import type { Layer } from "./model";
+export const objects = new Map<string, T.BufferGeometry>();
+export function readObj(text: string) {
+  if (text.length > 2097152) throw Error("OBJ > 2 МБ");
+  const positions: number[] = [],
+    faces: number[] = [];
+  for (const line of text.split("\n")) {
+    const [key, ...values] = line.trim().split(/\s+/);
+    if (key === "v") {
+      const v = values.slice(0, 3).map(Number);
+      if (
+        v.length !== 3 ||
+        v.some((x) => !Number.isFinite(x) || Math.abs(x) >= 10000)
+      )
+        throw Error("Координаты OBJ");
+      positions.push(...v);
+    }
+    if (key === "f")
+      for (let j = 2; j < values.length; j++)
+        for (const k of [0, j - 1, j]) {
+          const id = Number(values[k].split("/")[0]) - 1;
+          if (!Number.isInteger(id) || id < 0 || id >= positions.length / 3)
+            throw Error("Индекс OBJ");
+          faces.push(id);
+        }
+    if (positions.length > 96000 || faces.length > 180000)
+      throw Error("Превышен лимит OBJ");
+  }
+  if (!faces.length) throw Error("Нет граней OBJ");
+  const g = new T.BufferGeometry();
+  g.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
+  g.setIndex(faces);
+  g.computeVertexNormals();
+  g.setAttribute(
+    "uv",
+    new T.Float32BufferAttribute(
+      positions.filter((_, i) => i % 3 !== 2),
+      2,
+    ),
+  );
+  return g;
+}
+export function geometry(l: Layer, width = l.width) {
+  const { meshType: k, segments: n, radius: r, height: h } = l;
+  if (k === 8)
+    return objects.get(l.meshFile)?.clone() ?? new T.BufferGeometry();
+  if (k === 0) {
+    const g = new T.SphereGeometry(r, n, Math.floor(n / 2));
+    if (l.image === "plasma.jpg") {
+      const p = g.attributes.position;
+      for (let i = 0; i < p.count; i++)
+        g.attributes.uv.setXY(
+          i,
+          0.5 + (p.getX(i) * 0.44) / r,
+          0.5 + (p.getY(i) * 0.44) / r,
+        );
+    }
+    return g;
+  }
+  if (k === 1) return new T.TorusGeometry(r, width, 8, n).rotateX(Math.PI / 2);
+  if (k === 2)
+    return new T.RingGeometry(Math.max(0, r - width), r + width, n).rotateX(
+      -Math.PI / 2,
+    );
+  if (k === 3 || k === 4)
+    return new T.CylinderGeometry(k === 4 ? 0 : r, r, h, n);
+  const V = T.Vector3;
+  const curve =
+    k === 5
+      ? new T.CatmullRomCurve3(
+          Array.from({ length: n + 1 }, (_, i) => {
+            const a = (i / n) * l.turns * 2 * Math.PI;
+            return new V(r * Math.cos(a), h * (i / n - 0.5), r * Math.sin(a));
+          }),
+        )
+      : new T.CubicBezierCurve3(
+          new V(0, -h / 2, 0),
+          new V(l.ax, l.ay, l.az),
+          new V(l.bx, l.by, l.bz),
+          new V(0, h / 2, 0),
+        );
+  if (k !== 6) return new T.TubeGeometry(curve, n, width, 8);
+  const p: number[] = [],
+    uv: number[] = [],
+    f: number[] = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n,
+      tangent = curve.getTangent(t),
+      v = tangent
+        .clone()
+        .cross(Math.abs(tangent.y) > 0.999 ? new V(0, 0, 1) : new V(0, 1, 0))
+        .normalize();
+    for (const j of [-1, 1]) {
+      p.push(
+        ...curve
+          .getPoint(t)
+          .addScaledVector(v, j * width)
+          .toArray(),
+      );
+      uv.push(t, (j + 1) / 2);
+    }
+    const a = 2 * i;
+    if (i) f.push(a - 2, a - 1, a, a, a - 1, a + 1);
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute("position", new T.Float32BufferAttribute(p, 3));
+  g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+  g.setIndex(f);
+  g.computeVertexNormals();
+  return g;
+}
