@@ -1,0 +1,10 @@
+node_modules/
+dist/
+Studio/bin/
+Studio/obj/
+Studio/release/
+public/*.zip
+*.user
+*.suo
+*.tmp
+*.bak

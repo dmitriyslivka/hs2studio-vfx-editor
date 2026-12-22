@@ -165,7 +165,6 @@ export function createScene(
   floor.material.depthWrite = false;
   floor.renderOrder=-1000;
   scene.add(floor);
-  scene.fog = new T.FogExp2(0x070b14, 0.103);
   let dirty = true,
     previous = -1;
   function invalidate() {
@@ -293,7 +292,9 @@ export function createScene(
           (l.loop ||
             t < l.duration + ([0, 6, 7, 8, 11].includes(l.kind) ? l.life : 0));
         if (!node.visible || !body.visible) return;
-        const u = (t % l.duration) / l.duration;
+        const u = l.loop
+          ? (t % l.duration) / l.duration
+          : Math.min(1, Math.max(0, t / l.duration));
         for (const fn of work)
           fn(
             t,
@@ -317,7 +318,10 @@ export function createScene(
         material.forceSinglePass = true;
         const detail=l.meshType>=9 ? {...l,segments:Math.max(12,Math.min(192,Math.round(l.segments*[.38,.7,1,1.6][p.quality])))}:l;
         const o = new T.Mesh(geometry(detail), material);
-        if(l.meshType===0&&l.frontOnly&&l.blend&&!l.image){material.depthWrite=true;o.renderOrder=-50;}
+        if (l.meshType === 0 && l.blend && !l.image) {
+          material.depthWrite = true;
+          o.renderOrder = -50;
+        }
         body.add(o);
         const shared = { value: 0 };
         const surface=l.meshType===10 ? 'diffuseColor.a*=.3+.7*smoothstep(.02,.38,abs(normalize(edgeNormal).z));' :
@@ -334,7 +338,7 @@ export function createScene(
               )
               .replace(
                 "#include <opaque_fragment>",
-                `${surface}${map&&[10,12].includes(l.meshType)?'diffuseColor.a*=smoothstep(0.,.085,min(vMapUv.x,1.-vMapUv.x));':''}if(${l.edgeSoft.toFixed(5)}>0.)diffuseColor.a*=smoothstep(0.,${Math.max(0.0001, l.edgeSoft).toFixed(5)},min(edgeV,1.-edgeV));outgoingLight*=1.+${l.fresnel.toFixed(5)}*pow(1.-abs(normalize(vNormal).z),3.);\n#include <opaque_fragment>`,
+                 `${surface}${map&&[10,12].includes(l.meshType)?'diffuseColor.a*=smoothstep(0.,.085,min(vMapUv.x,1.-vMapUv.x));':''}if(${[10,12].includes(l.meshType) ? l.edgeSoft.toFixed(5) : '0.'}>0.)diffuseColor.a*=smoothstep(0.,${Math.max(0.0001, l.edgeSoft).toFixed(5)},min(edgeV,1.-edgeV));outgoingLight*=1.+${l.fresnel.toFixed(5)}*pow(1.-abs(normalize(vNormal).z),3.);\n#include <opaque_fragment>`,
               );
           s.vertexShader =
             "uniform float clock;\n" +
@@ -352,7 +356,7 @@ export function createScene(
         };
         material.customProgramCacheKey = () =>
           [
-            surface,l.meshType, l.shaderNoise,
+            surface,l.meshType, l.image, l.frontOnly, l.shaderNoise,
             l.scrollX,
             l.scrollY,
             l.edgeSoft,

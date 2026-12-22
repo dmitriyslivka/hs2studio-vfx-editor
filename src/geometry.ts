@@ -32,13 +32,10 @@ export function readObj(text: string) {
   g.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
   g.setIndex(faces);
   g.computeVertexNormals();
-  g.setAttribute(
-    "uv",
-    new T.Float32BufferAttribute(
-      positions.filter((_, i) => i % 3 !== 2),
-      2,
-    ),
-  );
+  const uv: number[] = [];
+  for (let i = 0; i < positions.length; i += 3)
+    uv.push(positions[i], positions[i + 1]);
+  g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
   return g;
 }
 export function geometry(l: Layer, width = l.width) {
@@ -61,6 +58,34 @@ export function geometry(l: Layer, width = l.width) {
       const f=p.length/3-1;if(i*j)indices.push(f-rows-2,f-1,f,f-rows-2,f,f-rows-1);
     }
     let g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(indices);
+    if (k === 10) {
+      const front = g.attributes.position,
+        frontCount = front.count,
+        depth = Math.max(0.012, Math.min(0.045, Math.abs(width) * 0.3)),
+        positions = Array.from(front.array as ArrayLike<number>),
+        texcoords = Array.from(g.attributes.uv.array as ArrayLike<number>),
+        solidIndices = indices.slice();
+      for (let i = 0; i < frontCount; i++) {
+        positions.push(front.getX(i), front.getY(i), front.getZ(i) - depth);
+        texcoords.push(g.attributes.uv.getX(i), g.attributes.uv.getY(i));
+      }
+      for (let i = 0; i < indices.length; i += 3)
+        solidIndices.push(indices[i + 2] + frontCount, indices[i + 1] + frontCount, indices[i] + frontCount);
+      const edge: number[] = [];
+      for (let i = 0; i <= count; i++) edge.push(i * (rows + 1));
+      for (let j = 1; j <= rows; j++) edge.push(count * (rows + 1) + j);
+      for (let i = count - 1; i >= 0; i--) edge.push(i * (rows + 1) + rows);
+      for (let j = rows - 1; j > 0; j--) edge.push(j);
+      for (let i = 0; i < edge.length; i++) {
+        const a = edge[i], b = edge[(i + 1) % edge.length];
+        solidIndices.push(a, b + frontCount, b, a, a + frontCount, b + frontCount);
+      }
+      g.dispose();
+      g = new T.BufferGeometry();
+      g.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
+      g.setAttribute('uv', new T.Float32BufferAttribute(texcoords, 2));
+      g.setIndex(solidIndices);
+    }
     if(k===11)g=g.toNonIndexed();g.computeVertexNormals();
     if(k<=10)g.userData.sheet=[r,k===9?r:h/2];return g;
   }
