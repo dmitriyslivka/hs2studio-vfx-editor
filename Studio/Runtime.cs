@@ -48,7 +48,7 @@ public class Project
     {
         if (string.IsNullOrEmpty(json) || json.Length > 512000)
             throw new FormatException("Size");
-        var p = JsonUtility.FromJson<Project>(json);
+        var p = JsonCodec.FromJson<Project>(json);
         if (p == null || (p.version != 1 && p.version != 2) || p.layers == null || p.layers.Count > 32)
             throw new FormatException("Expected Aether v1/v2");
         int index = 0;
@@ -111,7 +111,7 @@ public class Project
     }
     public string Json()
     {
-        return JsonUtility.ToJson(this);
+        return JsonCodec.ToJson(this);
     }
 }
 public static class ResourcesVfx

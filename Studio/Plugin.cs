@@ -402,7 +402,7 @@ public sealed class Controller : SceneCustomFunctionController
         {
             if (json == null || json.Length > 512000)
                 throw new FormatException("Request size");
-            var q = JsonUtility.FromJson<Request>(json);
+            var q = JsonCodec.FromJson<Request>(json);
             if (q.op == "types")
                 r.files = Kinds;
             else if (q.op == "presets")
@@ -484,7 +484,7 @@ public sealed class Controller : SceneCustomFunctionController
         {
             r.error = ex.Message;
         }
-        return JsonUtility.ToJson(r);
+        return JsonCodec.ToJson(r);
     }
     void Update()
     {
@@ -705,7 +705,7 @@ public sealed class Controller : SceneCustomFunctionController
                 var l = draft.layers[index];
                 GUILayout.BeginHorizontal();
                 if (Btn("Дублировать") && draft.layers.Count < 32)
-                    draft.layers.Add(JsonUtility.FromJson<Layer>(JsonUtility.ToJson(l)));
+                    draft.layers.Add(JsonCodec.FromJson<Layer>(JsonCodec.ToJson(l)));
                 if (Btn("Выше") && index > 0)
                     Move(index - 1);
                 if (Btn("Ниже") && index < draft.layers.Count - 1)
@@ -729,11 +729,11 @@ public sealed class Controller : SceneCustomFunctionController
                 l.visible = GUILayout.Toggle(l.visible, "Виден");
                 l.locked = GUILayout.Toggle(l.locked, "Замок");
                 if (Btn("Копия"))
-                    clipboard = JsonUtility.ToJson(l);
+                    clipboard = JsonCodec.ToJson(l);
                 GUI.enabled = !l.locked && draft.layers.Contains(l);
                 if (Btn("Вставить") && clipboard != null)
                 {
-                    var c = JsonUtility.FromJson<Layer>(clipboard);
+                    var c = JsonCodec.FromJson<Layer>(clipboard);
                     c.parent = l.parent;
                     c.locked = false;
                     draft.layers[index] = l = c;
